@@ -7,12 +7,24 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/0xProgress/wagopher/internal/store/sqlite"
 )
 
 func TestNewCreatesPrivateStore(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "data")
 	manager, err := New(context.Background(), dataDir, false, nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := sqlite.Open(context.Background(), filepath.Join(dataDir, "whatsapp.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.EnsureDefaults(context.Background(), "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if err := manager.Close(); err != nil {

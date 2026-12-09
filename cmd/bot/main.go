@@ -9,10 +9,12 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/0xProgress/wagopher/internal/cmds"
 	"github.com/0xProgress/wagopher/internal/config"
+	"github.com/0xProgress/wagopher/internal/store/sqlite"
 	"github.com/0xProgress/wagopher/internal/wa"
 )
 
@@ -53,7 +55,21 @@ func run(args []string) error {
 		}
 	}()
 
-	dispatcher := cmds.NewDispatcher(nil, manager, cfg.CommandPrefix, true, logger)
+	settings, err := sqlite.Open(ctx, filepath.Join(cfg.DataDir, "whatsapp.db"))
+	if err != nil {
+		return fmt.Errorf("initialize settings store: %w", err)
+	}
+	defer func() {
+		if err := settings.Close(); err != nil {
+			logger.Warn("could not close settings store")
+		}
+	}()
+	const accountID = "owner"
+	if err := settings.EnsureDefaults(ctx, accountID); err != nil {
+		return fmt.Errorf("initialize account settings: %w", err)
+	}
+	dispatcher := cmds.NewDispatcher(nil, manager, "/", true, logger)
+	dispatcher.SetSettingsStore(settings, accountID)
 	router := wa.NewRouter(ctx, dispatcher, logger)
 	manager.AddEventHandler(router.Handle)
 

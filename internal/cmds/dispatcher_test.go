@@ -10,12 +10,45 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/0xProgress/wagopher/internal/store"
 	"go.mau.fi/whatsmeow/types"
 )
 
 type fakeMessenger struct {
 	sent []string
 }
+
+type fakeSettings struct {
+	values map[string]string
+}
+
+func newFakeSettings() *fakeSettings {
+	return &fakeSettings{values: store.DefaultSettings()}
+}
+
+func (s *fakeSettings) GetSetting(_ context.Context, _, key string) (string, bool, error) {
+	value, ok := s.values[key]
+	return value, ok, nil
+}
+
+func (s *fakeSettings) SetSetting(_ context.Context, _, key, value string) error {
+	if err := store.ValidateSetting(key, value); err != nil {
+		return err
+	}
+	s.values[key] = value
+	return nil
+}
+
+func (s *fakeSettings) AllSettings(context.Context, string) (map[string]string, error) {
+	values := make(map[string]string, len(s.values))
+	for key, value := range s.values {
+		values[key] = value
+	}
+	return values, nil
+}
+
+func (*fakeSettings) EnsureDefaults(context.Context, string) error { return nil }
+func (*fakeSettings) Close() error                                 { return nil }
 
 func (m *fakeMessenger) SendText(_ context.Context, _ types.JID, text string) error {
 	m.sent = append(m.sent, text)
@@ -132,5 +165,29 @@ func TestBuiltInHelpAndMenu(t *testing.T) {
 	}
 	if !strings.Contains(messenger.sent[2], "!menu —") {
 		t.Fatalf("menu did not use configured prefix: %q", messenger.sent[2])
+	}
+}
+
+func TestSettingsCommandUsesSharedStore(t *testing.T) {
+	messenger := &fakeMessenger{}
+	settings := newFakeSettings()
+	dispatcher := NewDispatcher(DefaultRegistry(), messenger, "/", true, nil)
+	dispatcher.SetSettingsStore(settings, "owner")
+	for _, text := range []string{
+		"/settings antidelete private",
+		"/settings cache_media all",
+		"/settings antidelete",
+		"/settings prefix !",
+		"!ping",
+	} {
+		if err := dispatcher.Dispatch(context.Background(), IncomingMessage{FromMe: true, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if settings.values["antidelete"] != "private" {
+		t.Fatalf("antidelete setting = %q", settings.values["antidelete"])
+	}
+	if !strings.Contains(messenger.sent[1], "48 hours") || messenger.sent[2] != "antidelete: private" || messenger.sent[4] != "pong" {
+		t.Fatalf("unexpected settings replies: %#v", messenger.sent)
 	}
 }

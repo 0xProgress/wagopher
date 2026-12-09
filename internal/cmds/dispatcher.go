@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/0xProgress/wagopher/internal/store"
 	"go.mau.fi/whatsmeow/types"
 )
 
@@ -24,6 +25,8 @@ type Ctx struct {
 	Chat      types.JID
 	Prefix    string
 	Registry  *Registry
+	Settings  store.Store
+	AccountID string
 }
 
 // Reply sends a short text response to the command's current chat.
@@ -48,6 +51,8 @@ type Dispatcher struct {
 	prefix    string
 	ownerOnly bool
 	logger    *slog.Logger
+	settings  store.Store
+	accountID string
 }
 
 // NewDispatcher constructs a dispatcher with the supplied command policy.
@@ -71,14 +76,30 @@ func NewDispatcher(registry *Registry, messenger Messenger, prefix string, owner
 }
 
 // Dispatch executes a recognized command from an eligible message.
+// SetSettingsStore configures shared persistence for settings commands.
+func (d *Dispatcher) SetSettingsStore(settings store.Store, accountID string) {
+	d.settings = settings
+	d.accountID = accountID
+}
+
 func (d *Dispatcher) Dispatch(ctx context.Context, incoming IncomingMessage) error {
 	if d.ownerOnly && !incoming.FromMe {
 		return nil
 	}
-	if !strings.HasPrefix(incoming.Text, d.prefix) {
+	prefix := d.prefix
+	if d.settings != nil {
+		value, ok, err := d.settings.GetSetting(ctx, d.accountID, "prefix")
+		if err != nil {
+			return err
+		}
+		if ok {
+			prefix = value
+		}
+	}
+	if !strings.HasPrefix(incoming.Text, prefix) {
 		return nil
 	}
-	fields := strings.Fields(strings.TrimSpace(strings.TrimPrefix(incoming.Text, d.prefix)))
+	fields := strings.Fields(strings.TrimSpace(strings.TrimPrefix(incoming.Text, prefix)))
 	if len(fields) == 0 {
 		return nil
 	}
@@ -90,8 +111,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, incoming IncomingMessage) err
 		Context:   ctx,
 		Messenger: d.messenger,
 		Chat:      incoming.Chat,
-		Prefix:    d.prefix,
+		Prefix:    prefix,
 		Registry:  d.registry,
+		Settings:  d.settings,
+		AccountID: d.accountID,
 	}
 	args := fields[1:]
 	if err := runCommand(ctx, command, commandCtx, args, d.logger); err != nil {

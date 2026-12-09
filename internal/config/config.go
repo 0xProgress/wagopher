@@ -19,7 +19,6 @@ type Config struct {
 	Host               string `yaml:"host"`
 	Port               int    `yaml:"port"`
 	Debug              bool   `yaml:"debug"`
-	CommandPrefix      string `yaml:"command_prefix"`
 	DefaultCountryCode string `yaml:"default_country_code"`
 	PairPhone          string `yaml:"-"`
 	ConfigFile         string `yaml:"-"`
@@ -28,10 +27,9 @@ type Config struct {
 
 func Defaults() Config {
 	return Config{
-		DataDir:       "./data",
-		Host:          "127.0.0.1",
-		Port:          8080,
-		CommandPrefix: "/",
+		DataDir: "./data",
+		Host:    "127.0.0.1",
+		Port:    8080,
 	}
 }
 
@@ -96,7 +94,6 @@ func applyEnvironment(cfg *Config) error {
 	for key, target := range map[string]*string{
 		"WAGOPHER_DATA":                 &cfg.DataDir,
 		"WAGOPHER_HOST":                 &cfg.Host,
-		"WAGOPHER_COMMAND_PREFIX":       &cfg.CommandPrefix,
 		"WAGOPHER_DEFAULT_COUNTRY_CODE": &cfg.DefaultCountryCode,
 		"WAGOPHER_PAIR_PHONE":           &cfg.PairPhone,
 	} {
@@ -131,7 +128,6 @@ func applyFlags(args []string, configFile string, cfg *Config) error {
 	flags.BoolVar(&cfg.Debug, "debug", cfg.Debug, "enable debug logging")
 	flags.StringVar(&cfg.PairPhone, "pair-phone", cfg.PairPhone, "pair using a phone number")
 	flags.BoolVar(&cfg.Version, "version", false, "print version")
-	flags.StringVar(&cfg.CommandPrefix, "prefix", cfg.CommandPrefix, "command prefix")
 	flags.StringVar(&cfg.DefaultCountryCode, "country-code", cfg.DefaultCountryCode, "default country calling code")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("parse command-line flags: %w", err)
@@ -148,9 +144,6 @@ func (cfg Config) Validate() error {
 	}
 	if cfg.Port < 1 || cfg.Port > 65535 {
 		return errors.New("port must be between 1 and 65535")
-	}
-	if cfg.CommandPrefix == "" {
-		return errors.New("command prefix must not be empty")
 	}
 	return nil
 }

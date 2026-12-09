@@ -13,7 +13,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.DataDir != "./data" || cfg.Host != "127.0.0.1" || cfg.Port != 8080 || cfg.CommandPrefix != "/" {
+	if cfg.DataDir != "./data" || cfg.Host != "127.0.0.1" || cfg.Port != 8080 {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 }
