@@ -6,3 +6,6 @@
 - Persist view-once forwarding state on each cached row instead of an in-memory set, so duplicate reactions remain suppressed after restarts without an unbounded map.
 - Treat equal away-schedule start and end times as an all-day window; an empty schedule remains the explicit way to disable scheduling.
 - Use the already-present `rsc.io/qr` encoder for QR images and the public Frankfurter API for exchange rates; cache source-currency rates for one hour with a strict entry cap.
+- Persist reminders as pending rows and mark them sent in the same transaction that claims them; this provides at-most-once delivery across restarts and prunes sent rows after seven days.
+- Keep `/status` and `/ghost` off by default. Status auto-view sends read receipts only for incoming status updates; ghost mode changes the account-wide WhatsApp read-receipt privacy setting.
+- Route yt-dlp traffic through a loopback-only HTTP/CONNECT proxy that resolves and rejects non-public addresses for every destination; direct downloads use the same validated, IP-pinned transport.
