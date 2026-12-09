@@ -40,8 +40,8 @@ func TestSettingsPersistWithDefaultsAndMigrations(t *testing.T) {
 	if err := settings.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 6 {
-		t.Fatalf("schema version = %d, want 6", version)
+	if version != 7 {
+		t.Fatalf("schema version = %d, want 7", version)
 	}
 	if err := settings.Close(); err != nil {
 		t.Fatal(err)
@@ -58,6 +58,43 @@ func TestSettingsPersistWithDefaultsAndMigrations(t *testing.T) {
 	value, ok, err = settings.GetSetting(ctx, "owner", "antidelete")
 	if err != nil || !ok || value != "private" {
 		t.Fatalf("persisted setting = %q, %t, %v", value, ok, err)
+	}
+}
+
+func TestRemindersAreClaimedOnceAndPruned(t *testing.T) {
+	ctx := context.Background()
+	settings, err := Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer settings.Close()
+	dueAt := time.Now().Add(time.Minute)
+	if err := settings.CreateReminder(ctx, "owner", "123@s.whatsapp.net", "call home", dueAt); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := settings.ClaimDueReminders(ctx, "owner", dueAt.Add(time.Minute))
+	if err != nil || len(claimed) != 1 || claimed[0].Text != "call home" {
+		t.Fatalf("claimed reminders = %#v, %v", claimed, err)
+	}
+	claimed, err = settings.ClaimDueReminders(ctx, "owner", dueAt.Add(2*time.Minute))
+	if err != nil || len(claimed) != 0 {
+		t.Fatalf("claimed reminder more than once: %#v, %v", claimed, err)
+	}
+	if err := settings.CreateReminder(ctx, "owner", "123@s.whatsapp.net", "old reminder", dueAt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settings.ClaimDueReminders(ctx, "owner", dueAt.Add(8*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settings.ClaimDueReminders(ctx, "owner", dueAt.Add(16*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := settings.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM reminders WHERE message = 'call home'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("old sent reminder count = %d, want 0", count)
 	}
 }
 

@@ -31,6 +31,7 @@ type Ctx struct {
 	CountryCode string
 	Event       *events.Message
 	MediaQueue  MediaQueue
+	Reminders   store.ReminderStore
 }
 
 // Reply sends a short text response to the command's current chat.
@@ -66,6 +67,7 @@ type Dispatcher struct {
 	accountID   string
 	countryCode string
 	mediaQueue  MediaQueue
+	reminders   store.ReminderStore
 }
 
 // NewDispatcher constructs a dispatcher with the supplied command policy.
@@ -105,6 +107,11 @@ func (d *Dispatcher) SetMediaQueue(queue MediaQueue) {
 	d.mediaQueue = queue
 }
 
+// SetReminderStore configures persisted reminder creation.
+func (d *Dispatcher) SetReminderStore(reminders store.ReminderStore) {
+	d.reminders = reminders
+}
+
 func (d *Dispatcher) Dispatch(ctx context.Context, incoming IncomingMessage) error {
 	if d.ownerOnly && !incoming.FromMe {
 		return nil
@@ -141,6 +148,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, incoming IncomingMessage) err
 		CountryCode: d.countryCode,
 		Event:       incoming.Event,
 		MediaQueue:  d.mediaQueue,
+		Reminders:   d.reminders,
 	}
 	args := fields[1:]
 	if err := runCommand(ctx, command, commandCtx, args, d.logger); err != nil {

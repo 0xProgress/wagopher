@@ -191,6 +191,37 @@ func (b *Backend) SendCachedMedia(ctx context.Context, chat types.JID, message s
 	return nil
 }
 
+// SendStickerFile records a generated sticker in the fake outbox.
+func (b *Backend) SendStickerFile(ctx context.Context, chat types.JID, path string, _ bool) error {
+	return b.recordFile(ctx, chat, path, "sticker", "image/webp")
+}
+
+// SendImageFile records a generated image in the fake outbox.
+func (b *Backend) SendImageFile(ctx context.Context, chat types.JID, path string) error {
+	return b.recordFile(ctx, chat, path, "image", "image/png")
+}
+
+func (b *Backend) recordFile(ctx context.Context, chat types.JID, path, kind, mime string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 5<<20 {
+		return errors.New("invalid fake media file")
+	}
+	if chat.IsEmpty() {
+		return errors.New("invalid fake media destination")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.outbox = append(b.outbox, SentMessage{To: chat.String(), MediaKind: kind, MediaMIME: mime})
+	if len(b.outbox) > maxOutbox {
+		copy(b.outbox, b.outbox[len(b.outbox)-maxOutbox:])
+		b.outbox = b.outbox[:maxOutbox]
+	}
+	return nil
+}
+
 // DownloadToFile writes a small deterministic attachment for injected media.
 func (b *Backend) DownloadToFile(ctx context.Context, _ whatsmeow.DownloadableMessage, file whatsmeow.File) error {
 	if err := ctx.Err(); err != nil {

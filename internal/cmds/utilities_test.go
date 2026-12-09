@@ -109,6 +109,27 @@ func TestNormalizePhoneNumber(t *testing.T) {
 	}
 }
 
+func TestEvaluateExpression(t *testing.T) {
+	tests := []struct {
+		expression string
+		want       float64
+		wantErr    bool
+	}{
+		{"(12 + 8) / 4", 5, false},
+		{"-2 * 3 + 10 % 4", -4, false},
+		{"1 / 0", 0, true},
+		{"os.Exit(1)", 0, true},
+		{"1 << 2", 0, true},
+		{strings.Repeat("1", 257), 0, true},
+	}
+	for _, test := range tests {
+		got, err := evaluateExpression(test.expression)
+		if (err != nil) != test.wantErr || (!test.wantErr && got != test.want) {
+			t.Errorf("evaluateExpression(%q) = %v, %v; want %v, error=%t", test.expression, got, err, test.want, test.wantErr)
+		}
+	}
+}
+
 func TestGetPPCommandUsesCurrentChatAndNormalizedNumber(t *testing.T) {
 	chat := types.NewJID("123-456", types.GroupServer)
 	messenger := &fakeProfilePictureMessenger{found: true}

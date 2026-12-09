@@ -84,6 +84,7 @@ func run(args []string) error {
 	dispatcher.SetSettingsStore(settings, accountID)
 	dispatcher.SetDefaultCountryCode(cfg.DefaultCountryCode)
 	dispatcher.SetMediaQueue(stickerService)
+	dispatcher.SetReminderStore(settings)
 	privacyHandler, err := features.NewPrivacyHandler(ctx, accountID, settings, settings, manager, logger)
 	if err != nil {
 		return fmt.Errorf("initialize privacy handlers: %w", err)
@@ -94,6 +95,8 @@ func run(args []string) error {
 		return fmt.Errorf("initialize away handler: %w", err)
 	}
 	defer awayHandler.Close()
+	reminderService := features.NewReminderService(ctx, accountID, settings, manager, logger)
+	defer reminderService.Close()
 	router := wa.NewRouter(ctx, dispatcher, logger)
 	router.SetCacheHandler(cacheService.HandleEvent)
 	router.AddPrivacyHandler(privacyHandler.HandleEvent)

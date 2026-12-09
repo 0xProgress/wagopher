@@ -32,6 +32,8 @@ var defaultSettings = map[string]string{
 	"away_groups":        "off",
 	"timezone":           "Africa/Lagos",
 	"owner_only":         "on",
+	"status_auto_view":   "off",
+	"ghost":              "off",
 }
 
 // DefaultSettings returns a copy of the documented fresh-install values.
@@ -71,7 +73,7 @@ func ValidateSetting(key, value string) error {
 		if !isOneOf(value, "off", "viewonce_only", "private", "groups", "all") {
 			return errors.New("cache_media must be off, viewonce_only, private, groups, or all")
 		}
-	case "away", "away_groups", "owner_only":
+	case "away", "away_groups", "owner_only", "status_auto_view", "ghost":
 		if value != "on" && value != "off" {
 			return errors.New("value must be on or off")
 		}
