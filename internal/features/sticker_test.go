@@ -94,6 +94,37 @@ func TestStickerServiceConvertsQuotedStickerToFirstFrame(t *testing.T) {
 	}
 }
 
+func TestStickerServiceSavesQuotedStatusToOwnerChat(t *testing.T) {
+	messenger := &fakeStickerMessenger{input: []byte("status")}
+	service, err := NewStickerService(context.Background(), t.TempDir(), messenger, quietLogger(), StickerOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	quoted := &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+		FileLength: proto.Uint64(6), Mimetype: proto.String("image/jpeg"),
+	}}
+	event := &events.Message{Message: &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text: proto.String("/save"),
+		ContextInfo: &waE2E.ContextInfo{
+			RemoteJID:     proto.String(types.StatusBroadcastJID.String()),
+			QuotedMessage: quoted,
+		},
+	}}}
+	owner := types.NewJID("owner", types.DefaultUserServer)
+	if err := service.QueueSaveStatus(context.Background(), event, owner); err != nil {
+		t.Fatal(err)
+	}
+	waitPrivacy(t, func() bool {
+		_, _, images := messenger.snapshot()
+		return len(images) == 1
+	})
+	_, _, images := messenger.snapshot()
+	if len(images) != 1 || string(images[0]) != "status" || messenger.savedTo != owner {
+		t.Fatalf("status save output = %#v to %s, want status to %s", images, messenger.savedTo, owner)
+	}
+}
+
 func TestStickerServiceRejectsUnsupportedAndOversizedQuotedMedia(t *testing.T) {
 	service, err := NewStickerService(context.Background(), t.TempDir(), &fakeStickerMessenger{}, quietLogger(), StickerOptions{})
 	if err != nil {
@@ -172,7 +203,8 @@ type fakeStickerMessenger struct {
 		contents []byte
 		animated bool
 	}
-	images [][]byte
+	images  [][]byte
+	savedTo types.JID
 }
 
 func (m *fakeStickerMessenger) SendText(_ context.Context, _ types.JID, text string) error {
@@ -210,6 +242,22 @@ func (m *fakeStickerMessenger) SendImageFile(_ context.Context, _ types.JID, pat
 	m.images = append(m.images, contents)
 	m.mu.Unlock()
 	return nil
+}
+
+func (m *fakeStickerMessenger) SendMediaFile(_ context.Context, chat types.JID, path, _, _ string) error {
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.images = append(m.images, contents)
+	m.savedTo = chat
+	m.mu.Unlock()
+	return nil
+}
+
+func (*fakeStickerMessenger) OwnJID() types.JID {
+	return types.NewJID("owner", types.DefaultUserServer)
 }
 
 func (m *fakeStickerMessenger) snapshot() ([]string, []struct {

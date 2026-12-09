@@ -80,10 +80,16 @@ func run(args []string) error {
 		return fmt.Errorf("initialize sticker service: %w", err)
 	}
 	defer stickerService.Close()
+	downloadService, err := features.NewDownloaderService(ctx, cfg.DataDir, manager, logger, features.DownloaderOptions{})
+	if err != nil {
+		return fmt.Errorf("initialize downloader: %w", err)
+	}
+	defer downloadService.Close()
 	dispatcher := cmds.NewDispatcher(nil, manager, "/", true, logger)
 	dispatcher.SetSettingsStore(settings, accountID)
 	dispatcher.SetDefaultCountryCode(cfg.DefaultCountryCode)
 	dispatcher.SetMediaQueue(stickerService)
+	dispatcher.SetDownloadQueue(downloadService)
 	dispatcher.SetReminderStore(settings)
 	privacyHandler, err := features.NewPrivacyHandler(ctx, accountID, settings, settings, manager, logger)
 	if err != nil {
@@ -95,11 +101,13 @@ func run(args []string) error {
 		return fmt.Errorf("initialize away handler: %w", err)
 	}
 	defer awayHandler.Close()
+	statusHandler := features.NewStatusHandler(accountID, settings, manager, logger)
 	reminderService := features.NewReminderService(ctx, accountID, settings, manager, logger)
 	defer reminderService.Close()
 	router := wa.NewRouter(ctx, dispatcher, logger)
 	router.SetCacheHandler(cacheService.HandleEvent)
 	router.AddPrivacyHandler(privacyHandler.HandleEvent)
+	router.AddPrivacyHandler(statusHandler.HandleEvent)
 	router.SetAwayHandler(awayHandler.HandleEvent)
 	manager.AddEventHandler(router.Handle)
 

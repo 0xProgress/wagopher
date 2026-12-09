@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -223,6 +224,102 @@ func (m *Manager) SendImageFile(ctx context.Context, chat types.JID, path string
 	}}
 	if _, err := m.client.SendMessage(ctx, chat, message); err != nil {
 		return fmt.Errorf("send converted image: %w", err)
+	}
+	return nil
+}
+
+// SendMediaFile uploads one generated, bounded media file and sends it using its MIME type.
+func (m *Manager) SendMediaFile(ctx context.Context, chat types.JID, path, mimetype, filename string) error {
+	const maxFileBytes = 50 << 20
+	mediaMIME, _, err := mime.ParseMediaType(mimetype)
+	if err != nil || chat.IsEmpty() || filename == "" || len(filename) > 128 || strings.ContainsAny(filename, "\r\n\x00") {
+		return fmt.Errorf("media file or destination is invalid")
+	}
+	var mediaType whatsmeow.MediaType
+	switch strings.SplitN(mediaMIME, "/", 2)[0] {
+	case "image":
+		mediaType = whatsmeow.MediaImage
+	case "video":
+		mediaType = whatsmeow.MediaVideo
+	case "audio":
+		mediaType = whatsmeow.MediaAudio
+	case "application":
+		mediaType = whatsmeow.MediaDocument
+	default:
+		return fmt.Errorf("unsupported outgoing media type")
+	}
+	tmpDir, err := filepath.Abs(filepath.Join(m.dataDir, "tmp"))
+	if err != nil {
+		return fmt.Errorf("resolve media temp directory: %w", err)
+	}
+	dirInfo, err := os.Lstat(tmpDir)
+	if err != nil || dirInfo.Mode()&os.ModeSymlink != 0 || !dirInfo.IsDir() {
+		return fmt.Errorf("media temp directory is invalid")
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return fmt.Errorf("resolve media path: %w", err)
+	}
+	relative, err := filepath.Rel(tmpDir, absolute)
+	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("media path is outside the temp directory")
+	}
+	info, err := os.Lstat(absolute)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() ||
+		info.Size() <= 0 || info.Size() > maxFileBytes {
+		return fmt.Errorf("media file is invalid or too large")
+	}
+	source, err := os.Open(absolute)
+	if err != nil {
+		return fmt.Errorf("open media file: %w", err)
+	}
+	defer source.Close()
+	upload, err := os.CreateTemp(tmpDir, "media-upload-*")
+	if err != nil {
+		return fmt.Errorf("create media upload temp file: %w", err)
+	}
+	defer func() {
+		_ = upload.Close()
+		_ = os.Remove(upload.Name())
+	}()
+	response, err := m.client.UploadReader(ctx, source, upload, mediaType)
+	if err != nil {
+		return fmt.Errorf("upload media file: %w", err)
+	}
+	filename = filepath.Base(filename)
+	var outgoing *waE2E.Message
+	switch mediaType {
+	case whatsmeow.MediaImage:
+		outgoing = &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+			URL: &response.URL, DirectPath: &response.DirectPath, MediaKey: response.MediaKey,
+			FileEncSHA256: response.FileEncSHA256, FileSHA256: response.FileSHA256,
+			FileLength: &response.FileLength, Mimetype: &mediaMIME,
+		}}
+	case whatsmeow.MediaVideo:
+		outgoing = &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
+			URL: &response.URL, DirectPath: &response.DirectPath, MediaKey: response.MediaKey,
+			FileEncSHA256: response.FileEncSHA256, FileSHA256: response.FileSHA256,
+			FileLength: &response.FileLength, Mimetype: &mediaMIME,
+			StreamingSidecar: response.StreamingSidecar,
+		}}
+	case whatsmeow.MediaAudio:
+		ptt := false
+		outgoing = &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
+			URL: &response.URL, DirectPath: &response.DirectPath, MediaKey: response.MediaKey,
+			FileEncSHA256: response.FileEncSHA256, FileSHA256: response.FileSHA256,
+			FileLength: &response.FileLength, Mimetype: &mediaMIME, PTT: &ptt,
+			StreamingSidecar: response.StreamingSidecar,
+		}}
+	case whatsmeow.MediaDocument:
+		outgoing = &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
+			URL: &response.URL, DirectPath: &response.DirectPath, MediaKey: response.MediaKey,
+			FileEncSHA256: response.FileEncSHA256, FileSHA256: response.FileSHA256,
+			FileLength: &response.FileLength, Mimetype: &mediaMIME,
+			FileName: &filename, Title: &filename,
+		}}
+	}
+	if _, err := m.client.SendMessage(ctx, chat, outgoing); err != nil {
+		return fmt.Errorf("send media file: %w", err)
 	}
 	return nil
 }

@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -199,6 +200,26 @@ func (b *Backend) SendStickerFile(ctx context.Context, chat types.JID, path stri
 // SendImageFile records a generated image in the fake outbox.
 func (b *Backend) SendImageFile(ctx context.Context, chat types.JID, path string) error {
 	return b.recordFile(ctx, chat, path, "image", "image/png")
+}
+
+// SendMediaFile records a bounded media send in the fake outbox.
+func (b *Backend) SendMediaFile(ctx context.Context, chat types.JID, path, mimetype, _ string) error {
+	if !strings.HasPrefix(mimetype, "image/") && !strings.HasPrefix(mimetype, "video/") &&
+		!strings.HasPrefix(mimetype, "audio/") {
+		return errors.New("invalid fake media type")
+	}
+	kind := strings.SplitN(mimetype, "/", 2)[0]
+	return b.recordFile(ctx, chat, path, kind, mimetype)
+}
+
+// SetReadReceipts is a no-op in the fake transport.
+func (b *Backend) SetReadReceipts(ctx context.Context, _ bool) error {
+	return ctx.Err()
+}
+
+// MarkStatusRead is a no-op in the fake transport.
+func (b *Backend) MarkStatusRead(ctx context.Context, _ *events.Message) error {
+	return ctx.Err()
 }
 
 func (b *Backend) recordFile(ctx context.Context, chat types.JID, path, kind, mime string) error {

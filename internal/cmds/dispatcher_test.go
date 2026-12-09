@@ -60,6 +60,8 @@ func (*fakeMessenger) OwnJID() types.JID {
 	return types.NewJID("owner", types.DefaultUserServer)
 }
 
+func (*fakeMessenger) SetReadReceipts(context.Context, bool) error { return nil }
+
 func TestDispatcherOwnerScopeAndPrefix(t *testing.T) {
 	registry := NewRegistry()
 	if err := registry.Register(&Command{
@@ -252,6 +254,12 @@ func (q *fakeMediaQueue) QueueSticker(_ context.Context, _ types.JID, event *eve
 
 func (q *fakeMediaQueue) QueueToImage(_ context.Context, _ types.JID, event *events.Message) error {
 	q.operations = append(q.operations, "toimg")
+	q.events = append(q.events, event)
+	return nil
+}
+
+func (q *fakeMediaQueue) QueueSaveStatus(_ context.Context, event *events.Message, _ types.JID) error {
+	q.operations = append(q.operations, "save")
 	q.events = append(q.events, event)
 	return nil
 }

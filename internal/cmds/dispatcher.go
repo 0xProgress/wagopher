@@ -19,6 +19,11 @@ type Messenger interface {
 	OwnJID() types.JID
 }
 
+// DownloadQueue queues validated requests for the bounded downloader worker.
+type DownloadQueue interface {
+	Queue(ctx context.Context, chat types.JID, rawURL string, audio bool) error
+}
+
 // Ctx provides a command with its reply destination and dependencies.
 type Ctx struct {
 	Context     context.Context
@@ -32,6 +37,7 @@ type Ctx struct {
 	Event       *events.Message
 	MediaQueue  MediaQueue
 	Reminders   store.ReminderStore
+	Downloads   DownloadQueue
 }
 
 // Reply sends a short text response to the command's current chat.
@@ -54,6 +60,7 @@ type IncomingMessage struct {
 type MediaQueue interface {
 	QueueSticker(ctx context.Context, chat types.JID, event *events.Message) error
 	QueueToImage(ctx context.Context, chat types.JID, event *events.Message) error
+	QueueSaveStatus(ctx context.Context, event *events.Message, owner types.JID) error
 }
 
 // Dispatcher parses incoming text and runs registered commands.
@@ -68,6 +75,7 @@ type Dispatcher struct {
 	countryCode string
 	mediaQueue  MediaQueue
 	reminders   store.ReminderStore
+	downloads   DownloadQueue
 }
 
 // NewDispatcher constructs a dispatcher with the supplied command policy.
@@ -112,6 +120,11 @@ func (d *Dispatcher) SetReminderStore(reminders store.ReminderStore) {
 	d.reminders = reminders
 }
 
+// SetDownloadQueue configures the bounded universal downloader.
+func (d *Dispatcher) SetDownloadQueue(queue DownloadQueue) {
+	d.downloads = queue
+}
+
 func (d *Dispatcher) Dispatch(ctx context.Context, incoming IncomingMessage) error {
 	if d.ownerOnly && !incoming.FromMe {
 		return nil
@@ -149,6 +162,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, incoming IncomingMessage) err
 		Event:       incoming.Event,
 		MediaQueue:  d.mediaQueue,
 		Reminders:   d.reminders,
+		Downloads:   d.downloads,
 	}
 	args := fields[1:]
 	if err := runCommand(ctx, command, commandCtx, args, d.logger); err != nil {

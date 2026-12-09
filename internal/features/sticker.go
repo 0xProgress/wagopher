@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,6 +26,7 @@ const (
 	stickerMaxInput  = 10 << 20
 	stickerMaxOutput = 2 << 20
 	imageMaxOutput   = 5 << 20
+	statusMaxInput   = 25 << 20
 )
 
 var (
@@ -38,6 +40,8 @@ type StickerMessenger interface {
 	DownloadToFile(ctx context.Context, message whatsmeow.DownloadableMessage, file whatsmeow.File) error
 	SendStickerFile(ctx context.Context, chat types.JID, path string, animated bool) error
 	SendImageFile(ctx context.Context, chat types.JID, path string) error
+	SendMediaFile(ctx context.Context, chat types.JID, path, mimetype, filename string) error
+	OwnJID() types.JID
 }
 
 // StickerOptions controls the queue and allows deterministic runner tests.
@@ -65,6 +69,9 @@ type stickerJob struct {
 	media     whatsmeow.DownloadableMessage
 	kind      string
 	operation string
+	mimetype  string
+	filename  string
+	text      string
 }
 
 // NewStickerService creates the single-worker sticker conversion queue.
@@ -119,6 +126,15 @@ func (s *StickerService) QueueSticker(ctx context.Context, chat types.JID, event
 // QueueToImage adds a reply-to-sticker conversion without blocking the event handler.
 func (s *StickerService) QueueToImage(ctx context.Context, chat types.JID, event *events.Message) error {
 	job, err := quotedStickerJob(chat, event, "toimg")
+	if err != nil {
+		return err
+	}
+	return s.enqueue(ctx, job)
+}
+
+// QueueSaveStatus queues media or text from a quoted WhatsApp status to the owner's self-chat.
+func (s *StickerService) QueueSaveStatus(ctx context.Context, event *events.Message, owner types.JID) error {
+	job, err := quotedStatusJob(event, owner)
 	if err != nil {
 		return err
 	}
@@ -203,14 +219,22 @@ func (s *StickerService) processSafely(job stickerJob) {
 	defer func() {
 		if recover() != nil {
 			s.logger.Error("recovered panic in media conversion worker")
-			s.sendText(job.chat, "I couldn't convert that media.")
+			if job.operation == "save" {
+				s.sendText(job.chat, "I couldn't save that status.")
+			} else {
+				s.sendText(job.chat, "I couldn't convert that media.")
+			}
 		}
 	}()
 	ctx, cancel := context.WithTimeout(s.ctx, s.options.JobTimeout)
 	defer cancel()
 	if err := s.process(ctx, job); err != nil {
 		s.logger.Debug("media conversion failed")
-		s.sendText(job.chat, "I couldn't convert that media. Check that ffmpeg is available and try again.")
+		if job.operation == "save" {
+			s.sendText(job.chat, "I couldn't save that status.")
+		} else {
+			s.sendText(job.chat, "I couldn't convert that media. Check that ffmpeg is available and try again.")
+		}
 	}
 }
 
@@ -218,6 +242,32 @@ func (s *StickerService) process(ctx context.Context, job stickerJob) error {
 	tmpDir := filepath.Join(s.dataDir, "tmp")
 	if err := ensureStickerTempDir(tmpDir); err != nil {
 		return err
+	}
+	if job.operation == "save" {
+		if job.media == nil {
+			if job.text == "" {
+				return errUnsupportedMedia
+			}
+			return s.messenger.SendText(ctx, job.chat, job.text)
+		}
+		input, err := os.CreateTemp(tmpDir, "status-input-*")
+		if err != nil {
+			return err
+		}
+		inputPath := input.Name()
+		defer func() {
+			_ = input.Close()
+			_ = os.Remove(inputPath)
+		}()
+		capped := &stickerLimitedFile{File: input, maxBytes: statusMaxInput}
+		if err := s.messenger.DownloadToFile(ctx, job.media, capped); err != nil {
+			return err
+		}
+		info, err := input.Stat()
+		if err != nil || info.Size() == 0 || info.Size() > statusMaxInput {
+			return errors.New("downloaded status exceeds limits")
+		}
+		return s.messenger.SendMediaFile(ctx, job.chat, inputPath, job.mimetype, job.filename)
 	}
 	input, err := os.CreateTemp(tmpDir, "sticker-input-*")
 	if err != nil {
@@ -276,6 +326,66 @@ func (s *StickerService) process(ctx context.Context, job stickerJob) error {
 		return s.messenger.SendStickerFile(ctx, job.chat, outputPath, animated)
 	}
 	return s.messenger.SendImageFile(ctx, job.chat, outputPath)
+}
+
+func quotedStatusJob(event *events.Message, owner types.JID) (stickerJob, error) {
+	if event == nil || owner.IsEmpty() {
+		return stickerJob{}, errUnsupportedMedia
+	}
+	if event.RawMessage != nil {
+		event = event.UnwrapRaw()
+	}
+	message := event.Message
+	if message == nil {
+		return stickerJob{}, errUnsupportedMedia
+	}
+	contextInfo := message.GetExtendedTextMessage().GetContextInfo()
+	if contextInfo == nil && message.GetImageMessage() != nil {
+		contextInfo = message.GetImageMessage().GetContextInfo()
+	}
+	if contextInfo == nil || contextInfo.GetRemoteJID() != types.StatusBroadcastJID.String() {
+		return stickerJob{}, errUnsupportedMedia
+	}
+	quoted := contextInfo.GetQuotedMessage()
+	if quoted == nil {
+		return stickerJob{}, errUnsupportedMedia
+	}
+	job := stickerJob{chat: owner, operation: "save", filename: "saved-status"}
+	switch {
+	case quoted.GetImageMessage() != nil:
+		job.kind, job.media = "image", quoted.GetImageMessage()
+		job.mimetype = quoted.GetImageMessage().GetMimetype()
+	case quoted.GetVideoMessage() != nil:
+		job.kind, job.media = "video", quoted.GetVideoMessage()
+		job.mimetype = quoted.GetVideoMessage().GetMimetype()
+	case quoted.GetAudioMessage() != nil:
+		job.kind, job.media = "audio", quoted.GetAudioMessage()
+		job.mimetype = quoted.GetAudioMessage().GetMimetype()
+	case quoted.GetConversation() != "":
+		job.text = quoted.GetConversation()
+	case quoted.GetExtendedTextMessage() != nil:
+		job.text = quoted.GetExtendedTextMessage().GetText()
+	default:
+		return stickerJob{}, errUnsupportedMedia
+	}
+	if job.media != nil {
+		fileLength := uint64(0)
+		switch media := job.media.(type) {
+		case *waE2E.ImageMessage:
+			fileLength = media.GetFileLength()
+		case *waE2E.VideoMessage:
+			fileLength = media.GetFileLength()
+		case *waE2E.AudioMessage:
+			fileLength = media.GetFileLength()
+		}
+		if fileLength > statusMaxInput || !strings.HasPrefix(job.mimetype, job.kind+"/") {
+			return stickerJob{}, errUnsupportedMedia
+		}
+	}
+	if job.text == "" && job.media == nil {
+		return stickerJob{}, errUnsupportedMedia
+	}
+	return job, nil
 }
 
 func conversionArgs(job stickerJob, input, output string) ([]string, int64, bool, error) {

@@ -15,6 +15,7 @@ import (
 	"github.com/mdp/qrterminal/v3"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
 	_ "modernc.org/sqlite"
@@ -161,6 +162,29 @@ func (m *Manager) Close() error {
 // AddEventHandler registers a function for WhatsApp events.
 func (m *Manager) AddEventHandler(handler func(any)) uint32 {
 	return m.client.AddEventHandler(handler)
+}
+
+// SetReadReceipts updates the account-wide WhatsApp read-receipt privacy setting.
+func (m *Manager) SetReadReceipts(ctx context.Context, enabled bool) error {
+	value := types.PrivacySettingNone
+	if enabled {
+		value = types.PrivacySettingAll
+	}
+	if _, err := m.client.SetPrivacySetting(ctx, types.PrivacySettingTypeReadReceipts, value); err != nil {
+		return fmt.Errorf("update WhatsApp read-receipt setting: %w", err)
+	}
+	return nil
+}
+
+// MarkStatusRead sends a read receipt for one incoming status update.
+func (m *Manager) MarkStatusRead(ctx context.Context, message *events.Message) error {
+	if message == nil || message.Info.Chat != types.StatusBroadcastJID || message.Info.IsFromMe || message.Info.ID == "" {
+		return errors.New("status message is invalid")
+	}
+	if err := m.client.MarkRead(ctx, []types.MessageID{message.Info.ID}, message.Info.Timestamp, message.Info.Chat, message.Info.Sender); err != nil {
+		return fmt.Errorf("mark status as read: %w", err)
+	}
+	return nil
 }
 
 func (m *Manager) handleEvent(event any) {
