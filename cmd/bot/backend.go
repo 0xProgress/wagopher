@@ -5,12 +5,14 @@ package main
 import (
 	"context"
 
+	"github.com/0xProgress/wagopher/internal/store"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
 )
 
 type botBackend interface {
 	SendText(ctx context.Context, chat types.JID, text string) error
+	SendCachedMedia(ctx context.Context, chat types.JID, message store.CachedMessage) error
 	DownloadToFile(ctx context.Context, message whatsmeow.DownloadableMessage, file whatsmeow.File) error
 	OwnJID() types.JID
 	AddEventHandler(handler func(any)) uint32

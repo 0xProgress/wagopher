@@ -15,6 +15,7 @@ import (
 	"github.com/0xProgress/wagopher/internal/cache"
 	"github.com/0xProgress/wagopher/internal/cmds"
 	"github.com/0xProgress/wagopher/internal/config"
+	"github.com/0xProgress/wagopher/internal/features"
 	"github.com/0xProgress/wagopher/internal/store/sqlite"
 	"github.com/0xProgress/wagopher/internal/wa"
 )
@@ -76,8 +77,14 @@ func run(args []string) error {
 	defer cacheService.Close()
 	dispatcher := cmds.NewDispatcher(nil, manager, "/", true, logger)
 	dispatcher.SetSettingsStore(settings, accountID)
+	privacyHandler, err := features.NewPrivacyHandler(ctx, accountID, settings, settings, manager, logger)
+	if err != nil {
+		return fmt.Errorf("initialize privacy handlers: %w", err)
+	}
+	defer privacyHandler.Close()
 	router := wa.NewRouter(ctx, dispatcher, logger)
 	router.SetCacheHandler(cacheService.HandleEvent)
+	router.AddPrivacyHandler(privacyHandler.HandleEvent)
 	manager.AddEventHandler(router.Handle)
 
 	if err := manager.Connect(ctx, cfg.PairPhone); err != nil && !errors.Is(err, context.Canceled) {

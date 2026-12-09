@@ -25,6 +25,7 @@ type Manager struct {
 	client    *whatsmeow.Client
 	container *sqlstore.Container
 	logger    *slog.Logger
+	dataDir   string
 }
 
 // New opens the private on-disk device store and constructs a WhatsApp client.
@@ -68,6 +69,7 @@ func New(ctx context.Context, dataDir string, debug bool, logger *slog.Logger) (
 	manager := &Manager{
 		container: container,
 		logger:    logger,
+		dataDir:   dataDir,
 		client:    whatsmeow.NewClient(device, waLog.Stdout("WA", level, false)),
 	}
 	manager.client.AddEventHandler(manager.handleEvent)

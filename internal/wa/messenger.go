@@ -5,7 +5,12 @@ package wa
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
 
+	"github.com/0xProgress/wagopher/internal/store"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
@@ -28,6 +33,135 @@ func (m *Manager) DownloadToFile(ctx context.Context, message whatsmeow.Download
 	}
 	return nil
 }
+
+// SendCachedMedia uploads one bounded cached file without buffering it in memory.
+func (m *Manager) SendCachedMedia(ctx context.Context, chat types.JID, message store.CachedMessage) error {
+	const maxForwardBytes = 25 << 20
+	if chat.IsEmpty() || message.MediaPath == "" {
+		return fmt.Errorf("cached media destination or path is invalid")
+	}
+	mediaRoot, err := filepath.Abs(filepath.Join(m.dataDir, "media"))
+	if err != nil {
+		return fmt.Errorf("resolve media cache directory: %w", err)
+	}
+	mediaPath, err := filepath.Abs(message.MediaPath)
+	if err != nil {
+		return fmt.Errorf("resolve cached media path: %w", err)
+	}
+	relative, err := filepath.Rel(mediaRoot, mediaPath)
+	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("cached media path is outside the managed directory")
+	}
+	pathInfo, err := os.Lstat(mediaPath)
+	if err != nil {
+		return fmt.Errorf("inspect cached media: %w", err)
+	}
+	if pathInfo.Mode()&os.ModeSymlink != 0 || !pathInfo.Mode().IsRegular() {
+		return fmt.Errorf("cached media is not a regular file")
+	}
+	source, err := os.Open(mediaPath)
+	if err != nil {
+		return fmt.Errorf("open cached media: %w", err)
+	}
+	defer source.Close()
+	info, err := source.Stat()
+	if err != nil {
+		return fmt.Errorf("stat cached media: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxForwardBytes {
+		return fmt.Errorf("cached media exceeds forwarding limits")
+	}
+	mediaType, err := cachedMediaType(message.Kind)
+	if err != nil {
+		return err
+	}
+	tmpDir := filepath.Join(m.dataDir, "tmp")
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		return fmt.Errorf("create media upload temp directory: %w", err)
+	}
+	tmpInfo, err := os.Lstat(tmpDir)
+	if err != nil || tmpInfo.Mode()&os.ModeSymlink != 0 || !tmpInfo.IsDir() {
+		return fmt.Errorf("media upload temp directory is invalid")
+	}
+	if err := os.Chmod(tmpDir, 0o700); err != nil {
+		return fmt.Errorf("secure media upload temp directory: %w", err)
+	}
+	temp, err := os.CreateTemp(tmpDir, "upload-*")
+	if err != nil {
+		return fmt.Errorf("create media upload temp file: %w", err)
+	}
+	defer func() {
+		_ = temp.Close()
+		_ = os.Remove(temp.Name())
+	}()
+	response, err := m.client.UploadReader(ctx, source, temp, mediaType)
+	if err != nil {
+		return fmt.Errorf("upload cached media: %w", err)
+	}
+	var outgoing *waE2E.Message
+	switch message.Kind {
+	case "image":
+		outgoing = &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+			URL: &response.URL, DirectPath: &response.DirectPath, MediaKey: response.MediaKey,
+			FileEncSHA256: response.FileEncSHA256, FileSHA256: response.FileSHA256,
+			FileLength: &response.FileLength, Mimetype: &message.MediaMIME, Caption: &message.Body,
+		}}
+	case "video":
+		outgoing = &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
+			URL: &response.URL, DirectPath: &response.DirectPath, MediaKey: response.MediaKey,
+			FileEncSHA256: response.FileEncSHA256, FileSHA256: response.FileSHA256,
+			FileLength: &response.FileLength, Mimetype: &message.MediaMIME, Caption: &message.Body,
+			StreamingSidecar: response.StreamingSidecar,
+		}}
+	case "audio":
+		outgoing = &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
+			URL: &response.URL, DirectPath: &response.DirectPath, MediaKey: response.MediaKey,
+			FileEncSHA256: response.FileEncSHA256, FileSHA256: response.FileSHA256,
+			FileLength: &response.FileLength, Mimetype: &message.MediaMIME, PTT: boolPointer(true),
+			StreamingSidecar: response.StreamingSidecar,
+		}}
+	case "document":
+		outgoing = &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
+			URL: &response.URL, DirectPath: &response.DirectPath, MediaKey: response.MediaKey,
+			FileEncSHA256: response.FileEncSHA256, FileSHA256: response.FileSHA256,
+			FileLength: &response.FileLength, Mimetype: &message.MediaMIME,
+			Caption: &message.Body, FileName: stringPointer("cached-file"),
+		}}
+	case "sticker":
+		outgoing = &waE2E.Message{StickerMessage: &waE2E.StickerMessage{
+			URL: &response.URL, DirectPath: &response.DirectPath, MediaKey: response.MediaKey,
+			FileEncSHA256: response.FileEncSHA256, FileSHA256: response.FileSHA256,
+			FileLength: &response.FileLength, Mimetype: &message.MediaMIME,
+		}}
+	default:
+		return fmt.Errorf("unsupported cached media kind")
+	}
+	if _, err := m.client.SendMessage(ctx, chat, outgoing); err != nil {
+		return fmt.Errorf("send cached media: %w", err)
+	}
+	return nil
+}
+
+func cachedMediaType(kind string) (whatsmeow.MediaType, error) {
+	switch kind {
+	case "image", "sticker":
+		return whatsmeow.MediaImage, nil
+	case "video":
+		return whatsmeow.MediaVideo, nil
+	case "audio":
+		return whatsmeow.MediaAudio, nil
+	case "document":
+		return whatsmeow.MediaDocument, nil
+	default:
+		return "", fmt.Errorf("unsupported cached media kind")
+	}
+}
+
+func boolPointer(value bool) *bool { return &value }
+
+func stringPointer(value string) *string { return &value }
+
+var _ io.ReadWriteSeeker = (*os.File)(nil)
 
 // OwnJID returns the linked account's JID, or the zero JID before pairing.
 func (m *Manager) OwnJID() types.JID {

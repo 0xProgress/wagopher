@@ -9,9 +9,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/0xProgress/wagopher/internal/store"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -55,6 +60,62 @@ func TestDevAPIInjectsEventsAndReadsOutbox(t *testing.T) {
 	}
 	if response.Code != http.StatusOK || len(outbox) != 1 || outbox[0].Text != "pong" {
 		t.Fatalf("unexpected fake outbox: %#v", outbox)
+	}
+}
+
+func TestDevAPIInjectsMediaRevokesAndEdits(t *testing.T) {
+	backend := New(nil)
+	backend.linked = true
+	var received []*events.Message
+	backend.AddEventHandler(func(event any) {
+		message, _ := event.(*events.Message)
+		received = append(received, message)
+	})
+	handler := backend.Handler()
+	chat := "15550000001@s.whatsapp.net"
+
+	for _, injection := range []struct {
+		path string
+		body string
+	}{
+		{"/dev/events/media", `{"chat":"` + chat + `","id":"media-1","kind":"image"}`},
+		{"/dev/events/revoke", `{"chat":"` + chat + `","target_id":"media-1"}`},
+		{"/dev/events/edit", `{"chat":"` + chat + `","id":"media-1","text":"edited"}`},
+	} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, injection.path, strings.NewReader(injection.body)))
+		if response.Code != http.StatusAccepted {
+			t.Fatalf("%s returned %d: %s", injection.path, response.Code, response.Body.String())
+		}
+	}
+	if len(received) != 3 || received[0].Message.GetImageMessage() == nil || received[0].Info.ID != "media-1" {
+		t.Fatalf("unexpected media event: %#v", received)
+	}
+	if received[1].Message.GetProtocolMessage().GetType() != waE2E.ProtocolMessage_REVOKE {
+		t.Fatalf("unexpected revoke event: %#v", received[1].Message)
+	}
+	if received[2].Info.Edit != types.EditAttributeMessageEdit || !received[2].IsEdit {
+		t.Fatalf("unexpected edit event: %#v", received[2])
+	}
+}
+
+func TestSendCachedMediaRecordsTypeWithoutLocalPath(t *testing.T) {
+	backend := New(nil)
+	path := filepath.Join(t.TempDir(), "media")
+	if err := os.WriteFile(path, []byte("fake-media"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.SendCachedMedia(context.Background(), backend.OwnJID(), store.CachedMessage{
+		MediaPath: path, MediaMIME: "image/jpeg", Kind: "image", Body: "caption",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	outbound := backend.outbox[0]
+	if outbound.MediaKind != "image" || outbound.MediaMIME != "image/jpeg" || outbound.Text != "caption" {
+		t.Fatalf("unexpected fake media outbox: %#v", outbound)
+	}
+	if strings.Contains(outbound.MediaMIME+outbound.Text, path) {
+		t.Fatalf("local media path leaked into outbox: %#v", outbound)
 	}
 }
 

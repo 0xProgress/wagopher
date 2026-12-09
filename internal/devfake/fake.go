@@ -13,10 +13,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
+	"github.com/0xProgress/wagopher/internal/store"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -31,15 +34,40 @@ const (
 
 // SentMessage is a text message recorded by the fake transport.
 type SentMessage struct {
-	To   string `json:"to"`
-	Text string `json:"text"`
+	To        string `json:"to"`
+	Text      string `json:"text"`
+	MediaKind string `json:"media_kind,omitempty"`
+	MediaMIME string `json:"media_mime,omitempty"`
 }
 
 type injectTextRequest struct {
 	Chat   string `json:"chat"`
 	Sender string `json:"sender"`
+	ID     string `json:"id"`
 	Text   string `json:"text"`
 	FromMe bool   `json:"from_me"`
+}
+
+type injectRevokeRequest struct {
+	Chat         string `json:"chat"`
+	Sender       string `json:"sender"`
+	TargetID     string `json:"target_id"`
+	TargetFromMe bool   `json:"target_from_me"`
+}
+
+type injectEditRequest struct {
+	Chat   string `json:"chat"`
+	Sender string `json:"sender"`
+	ID     string `json:"id"`
+	Text   string `json:"text"`
+}
+
+type injectMediaRequest struct {
+	Chat     string `json:"chat"`
+	Sender   string `json:"sender"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	ViewOnce bool   `json:"view_once"`
 }
 
 // Backend simulates pairing, message delivery, and event injection for development.
@@ -51,6 +79,7 @@ type Backend struct {
 	server   *http.Server
 	listener net.Listener
 	logger   *slog.Logger
+	nextID   uint64
 }
 
 // New creates an unlinked fake WhatsApp account.
@@ -107,6 +136,9 @@ func (b *Backend) Handler() http.Handler {
 	mux.HandleFunc("GET /dev/status", b.status)
 	mux.HandleFunc("POST /dev/link", b.link)
 	mux.HandleFunc("POST /dev/events/text", b.injectText)
+	mux.HandleFunc("POST /dev/events/media", b.injectMedia)
+	mux.HandleFunc("POST /dev/events/revoke", b.injectRevoke)
+	mux.HandleFunc("POST /dev/events/edit", b.injectEdit)
 	mux.HandleFunc("GET /dev/messages", b.messages)
 	return mux
 }
@@ -122,6 +154,27 @@ func (b *Backend) SendText(ctx context.Context, chat types.JID, text string) err
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.outbox = append(b.outbox, SentMessage{To: chat.String(), Text: text})
+	if len(b.outbox) > maxOutbox {
+		copy(b.outbox, b.outbox[len(b.outbox)-maxOutbox:])
+		b.outbox = b.outbox[:maxOutbox]
+	}
+	return nil
+}
+
+// SendCachedMedia records a fake forwarded-media message without exposing its local path.
+func (b *Backend) SendCachedMedia(ctx context.Context, chat types.JID, message store.CachedMessage) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if chat.IsEmpty() || message.MediaPath == "" {
+		return errors.New("invalid fake media message")
+	}
+	if _, err := os.Stat(message.MediaPath); err != nil {
+		return fmt.Errorf("fake media is unavailable: %w", err)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.outbox = append(b.outbox, SentMessage{To: chat.String(), Text: message.Body, MediaKind: message.Kind, MediaMIME: message.MediaMIME})
 	if len(b.outbox) > maxOutbox {
 		copy(b.outbox, b.outbox[len(b.outbox)-maxOutbox:])
 		b.outbox = b.outbox[:maxOutbox]
@@ -224,9 +277,149 @@ func (b *Backend) injectText(w http.ResponseWriter, r *http.Request) {
 			Sender:   senderJID,
 			IsFromMe: request.FromMe,
 			IsGroup:  chat.Server == "g.us",
-		}},
+		}, ID: types.MessageID(request.ID)},
 		Message: &waE2E.Message{Conversation: proto.String(request.Text)},
 	}
+	if message.Info.ID == "" {
+		message.Info.ID = b.newMessageID()
+	}
+	b.injectEvent(w, message)
+}
+
+func (b *Backend) injectRevoke(w http.ResponseWriter, r *http.Request) {
+	var request injectRevokeRequest
+	if err := decodeRequest(w, r, &request); err != nil || request.TargetID == "" || len(request.TargetID) > 256 {
+		http.Error(w, "invalid event", http.StatusBadRequest)
+		return
+	}
+	chat, sender, ok := b.parseSource(w, request.Chat, request.Sender, false)
+	if !ok {
+		return
+	}
+	remoteJID, senderJID := chat.String(), sender.String()
+	fromMe := request.TargetFromMe
+	message := &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{Chat: chat, Sender: sender, IsGroup: chat.Server == "g.us"},
+			ID:            b.newMessageID(),
+		},
+		Message: &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+			Key: &waCommon.MessageKey{
+				RemoteJID: &remoteJID, Participant: &senderJID,
+				ID: &request.TargetID, FromMe: &fromMe,
+			},
+			Type: waE2E.ProtocolMessage_REVOKE.Enum(),
+		}},
+	}
+	b.injectEvent(w, message)
+}
+
+func (b *Backend) injectEdit(w http.ResponseWriter, r *http.Request) {
+	var request injectEditRequest
+	if err := decodeRequest(w, r, &request); err != nil || request.ID == "" || request.Text == "" || len(request.Text) > 4096 {
+		http.Error(w, "invalid event", http.StatusBadRequest)
+		return
+	}
+	chat, sender, ok := b.parseSource(w, request.Chat, request.Sender, false)
+	if !ok {
+		return
+	}
+	message := &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{Chat: chat, Sender: sender, IsGroup: chat.Server == "g.us"},
+			ID:            types.MessageID(request.ID),
+			Edit:          types.EditAttributeMessageEdit,
+		},
+		Message: &waE2E.Message{Conversation: proto.String(request.Text)},
+		IsEdit:  true,
+	}
+	b.injectEvent(w, message)
+}
+
+func (b *Backend) injectMedia(w http.ResponseWriter, r *http.Request) {
+	var request injectMediaRequest
+	if err := decodeRequest(w, r, &request); err != nil {
+		http.Error(w, "invalid event", http.StatusBadRequest)
+		return
+	}
+	chat, sender, ok := b.parseSource(w, request.Chat, request.Sender, false)
+	if !ok {
+		return
+	}
+	var message *waE2E.Message
+	switch request.Kind {
+	case "image":
+		message = &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+			Mimetype: proto.String("image/jpeg"), FileLength: proto.Uint64(12),
+		}}
+	case "video":
+		message = &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
+			Mimetype: proto.String("video/mp4"), FileLength: proto.Uint64(12),
+		}}
+	case "audio":
+		message = &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
+			Mimetype: proto.String("audio/ogg"), FileLength: proto.Uint64(12), PTT: proto.Bool(true),
+		}}
+	case "sticker":
+		message = &waE2E.Message{StickerMessage: &waE2E.StickerMessage{
+			Mimetype: proto.String("image/webp"), FileLength: proto.Uint64(12),
+		}}
+	default:
+		http.Error(w, "invalid media kind", http.StatusBadRequest)
+		return
+	}
+	id := types.MessageID(request.ID)
+	if id == "" {
+		id = b.newMessageID()
+	}
+	b.injectEvent(w, &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{Chat: chat, Sender: sender, IsGroup: chat.Server == "g.us"},
+			ID:            id,
+		},
+		Message:    message,
+		IsViewOnce: request.ViewOnce,
+	})
+}
+
+func (b *Backend) parseSource(w http.ResponseWriter, chatValue, senderValue string, fromMe bool) (types.JID, types.JID, bool) {
+	if !b.isLinked(w) {
+		return types.JID{}, types.JID{}, false
+	}
+	if chatValue == "" {
+		chatValue = "15550000001@s.whatsapp.net"
+	}
+	chat, err := types.ParseJID(chatValue)
+	if err != nil {
+		http.Error(w, "invalid event", http.StatusBadRequest)
+		return types.JID{}, types.JID{}, false
+	}
+	if senderValue == "" {
+		senderValue = "15550000001@s.whatsapp.net"
+		if fromMe {
+			senderValue = b.OwnJID().String()
+		}
+	}
+	sender, err := types.ParseJID(senderValue)
+	if err != nil {
+		http.Error(w, "invalid event", http.StatusBadRequest)
+		return types.JID{}, types.JID{}, false
+	}
+	return chat, sender, true
+}
+
+func (b *Backend) isLinked(w http.ResponseWriter) bool {
+	b.mu.RLock()
+	linked := b.linked
+	b.mu.RUnlock()
+	if !linked {
+		http.Error(w, "account is not linked", http.StatusConflict)
+		return false
+	}
+	return true
+}
+
+func (b *Backend) injectEvent(w http.ResponseWriter, message *events.Message) {
 	b.mu.RLock()
 	handler := b.handler
 	b.mu.RUnlock()
@@ -236,6 +429,13 @@ func (b *Backend) injectText(w http.ResponseWriter, r *http.Request) {
 	}
 	handler(message)
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "injected"})
+}
+
+func (b *Backend) newMessageID() types.MessageID {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.nextID++
+	return types.MessageID(fmt.Sprintf("dev-%d", b.nextID))
 }
 
 func (b *Backend) messages(w http.ResponseWriter, _ *http.Request) {

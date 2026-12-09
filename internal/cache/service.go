@@ -22,6 +22,7 @@ import (
 	"github.com/0xProgress/wagopher/internal/store"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -164,6 +165,9 @@ func (s *Service) handleMessage(event *events.Message) error {
 		event = event.UnwrapRaw()
 	}
 	if event.Info.IsFromMe || event.Info.Chat.IsEmpty() || event.Info.ID == "" {
+		return nil
+	}
+	if event.IsEdit || event.Info.Edit == types.EditAttributeMessageEdit {
 		return nil
 	}
 	message := event.Message

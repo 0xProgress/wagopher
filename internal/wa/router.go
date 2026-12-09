@@ -8,6 +8,7 @@ import (
 
 	"github.com/0xProgress/wagopher/internal/cmds"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -70,7 +71,7 @@ func (r *Router) handleMessage(message *events.Message) {
 	for _, handler := range r.privacyHandlers {
 		r.runMessageHandler(handler, message)
 	}
-	if r.dispatcher != nil {
+	if r.dispatcher != nil && !message.IsEdit && message.Info.Edit != types.EditAttributeMessageEdit {
 		if err := r.dispatcher.Dispatch(r.ctx, cmds.IncomingMessage{
 			FromMe: message.Info.IsFromMe,
 			Chat:   message.Info.Chat,

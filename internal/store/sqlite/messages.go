@@ -80,6 +80,10 @@ func (s *Store) SaveMessage(ctx context.Context, message store.CachedMessage) ([
 				_ = tx.Rollback()
 				return nil, fmt.Errorf("evict old cached message: %w", err)
 			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM message_edits WHERE account_id = ? AND chat_jid = ? AND msg_id = ?`, old.AccountID, old.ChatJID, old.MessageID); err != nil {
+				_ = tx.Rollback()
+				return nil, fmt.Errorf("evict old message edit history: %w", err)
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -109,6 +113,53 @@ func (s *Store) SetMediaPath(ctx context.Context, accountID, chatJID, messageID,
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE messages SET media_path = ?, media_mime = ? WHERE account_id = ? AND chat_jid = ? AND msg_id = ?`, path, mime, accountID, chatJID, messageID); err != nil {
 		return fmt.Errorf("set cached media path: %w", err)
+	}
+	return nil
+}
+
+// SaveMessageEdit appends a bounded edit-history version and updates cached text.
+func (s *Store) SaveMessageEdit(ctx context.Context, accountID, chatJID, messageID, body string, editedAt int64) error {
+	if len(body) > 4096 || editedAt <= 0 {
+		return errors.New("edited message content is invalid")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin message edit: %w", err)
+	}
+	var nextVersion int
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) + 1 FROM message_edits
+		WHERE account_id = ? AND chat_jid = ? AND msg_id = ?`, accountID, chatJID, messageID).Scan(&nextVersion)
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("read message edit version: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO message_edits(account_id, chat_jid, msg_id, version, body, ts)
+		VALUES (?, ?, ?, ?, ?, ?)`, accountID, chatJID, messageID, nextVersion, body, editedAt); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("write message edit history: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM message_edits WHERE account_id = ? AND chat_jid = ? AND msg_id = ?
+		AND version <= ?`, accountID, chatJID, messageID, nextVersion-10); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("trim message edit history: %w", err)
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE messages SET body = ? WHERE account_id = ? AND chat_jid = ? AND msg_id = ?`,
+		body, accountID, chatJID, messageID)
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("update cached message edit: %w", err)
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("check cached message edit: %w", err)
+	}
+	if updated == 0 {
+		_ = tx.Rollback()
+		return sql.ErrNoRows
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit message edit: %w", err)
 	}
 	return nil
 }
@@ -154,6 +205,12 @@ func (s *Store) DeleteExpiredMessages(ctx context.Context, now int64) ([]store.C
 		_ = tx.Rollback()
 		return nil, fmt.Errorf("delete expired messages: %w", err)
 	}
+	for _, message := range expired {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM message_edits WHERE account_id = ? AND chat_jid = ? AND msg_id = ?`, message.AccountID, message.ChatJID, message.MessageID); err != nil {
+			_ = tx.Rollback()
+			return nil, fmt.Errorf("delete expired message edit history: %w", err)
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit expired message cleanup: %w", err)
 	}
@@ -185,8 +242,20 @@ func (s *Store) ListMessages(ctx context.Context, accountID string) ([]store.Cac
 
 // DeleteMessage removes one cached row and returns no media-file cleanup information.
 func (s *Store) DeleteMessage(ctx context.Context, accountID, chatJID, messageID string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM messages WHERE account_id = ? AND chat_jid = ? AND msg_id = ?`, accountID, chatJID, messageID); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin cached message delete: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE account_id = ? AND chat_jid = ? AND msg_id = ?`, accountID, chatJID, messageID); err != nil {
+		_ = tx.Rollback()
 		return fmt.Errorf("delete cached message: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM message_edits WHERE account_id = ? AND chat_jid = ? AND msg_id = ?`, accountID, chatJID, messageID); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("delete cached message edit history: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit cached message delete: %w", err)
 	}
 	return nil
 }

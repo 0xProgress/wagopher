@@ -25,6 +25,7 @@ type MessageStore interface {
 	SaveMessage(ctx context.Context, message CachedMessage) ([]CachedMessage, error)
 	GetMessage(ctx context.Context, accountID, chatJID, messageID string) (CachedMessage, bool, error)
 	SetMediaPath(ctx context.Context, accountID, chatJID, messageID, path, mime string) error
+	SaveMessageEdit(ctx context.Context, accountID, chatJID, messageID, body string, editedAt int64) error
 	ClearMediaPath(ctx context.Context, accountID, chatJID, messageID string) error
 	DeleteExpiredMessages(ctx context.Context, now int64) ([]CachedMessage, error)
 	ListMessages(ctx context.Context, accountID string) ([]CachedMessage, error)

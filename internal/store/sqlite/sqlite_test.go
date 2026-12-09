@@ -4,8 +4,10 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/0xProgress/wagopher/internal/store"
 )
@@ -38,8 +40,8 @@ func TestSettingsPersistWithDefaultsAndMigrations(t *testing.T) {
 	if err := settings.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 3 {
-		t.Fatalf("schema version = %d, want 3", version)
+	if version != 4 {
+		t.Fatalf("schema version = %d, want 4", version)
 	}
 	if err := settings.Close(); err != nil {
 		t.Fatal(err)
@@ -110,6 +112,54 @@ func TestSetSettingRejectsInvalidValue(t *testing.T) {
 	}
 	if err := settings.SetSetting(context.Background(), "owner", "not_a_setting", "x"); err == nil {
 		t.Fatal("expected unknown setting to be rejected")
+	}
+}
+
+func TestMessageEditHistoryIsBoundedAndDeletedWithMessage(t *testing.T) {
+	ctx := context.Background()
+	settings, err := Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer settings.Close()
+	now := time.Now().Unix()
+	message := store.CachedMessage{
+		AccountID: "owner",
+		ChatJID:   "123@s.whatsapp.net",
+		MessageID: "edit-1",
+		SenderJID: "123@s.whatsapp.net",
+		Timestamp: now - 1,
+		Kind:      "text",
+		Body:      "original",
+		ExpiresAt: now + 3600,
+	}
+	if _, err := settings.SaveMessage(ctx, message); err != nil {
+		t.Fatal(err)
+	}
+	for version := range 12 {
+		if err := settings.SaveMessageEdit(ctx, message.AccountID, message.ChatJID, message.MessageID, fmt.Sprintf("edit-%d", version), now+int64(version)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loaded, found, err := settings.GetMessage(ctx, message.AccountID, message.ChatJID, message.MessageID)
+	if err != nil || !found || loaded.Body != "edit-11" {
+		t.Fatalf("edited message = %#v, found=%t, err=%v", loaded, found, err)
+	}
+	var versions int
+	if err := settings.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM message_edits WHERE account_id = ? AND chat_jid = ? AND msg_id = ?`, message.AccountID, message.ChatJID, message.MessageID).Scan(&versions); err != nil {
+		t.Fatal(err)
+	}
+	if versions != 10 {
+		t.Fatalf("edit history contains %d versions, want 10", versions)
+	}
+	if err := settings.DeleteMessage(ctx, message.AccountID, message.ChatJID, message.MessageID); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM message_edits WHERE account_id = ? AND chat_jid = ? AND msg_id = ?`, message.AccountID, message.ChatJID, message.MessageID).Scan(&versions); err != nil {
+		t.Fatal(err)
+	}
+	if versions != 0 {
+		t.Fatalf("edit history remains after message delete: %d versions", versions)
 	}
 }
 
