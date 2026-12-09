@@ -45,7 +45,7 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	manager, err := wa.New(ctx, cfg.DataDir, cfg.Debug, logger)
+	manager, err := newBackend(ctx, cfg, logger)
 	if err != nil {
 		return fmt.Errorf("initialize WhatsApp client: %w", err)
 	}

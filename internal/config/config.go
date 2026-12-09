@@ -23,6 +23,7 @@ type Config struct {
 	PairPhone          string `yaml:"-"`
 	ConfigFile         string `yaml:"-"`
 	Version            bool   `yaml:"-"`
+	DevFake            bool   `yaml:"-"`
 }
 
 func Defaults() Config {
@@ -129,6 +130,7 @@ func applyFlags(args []string, configFile string, cfg *Config) error {
 	flags.StringVar(&cfg.PairPhone, "pair-phone", cfg.PairPhone, "pair using a phone number")
 	flags.BoolVar(&cfg.Version, "version", false, "print version")
 	flags.StringVar(&cfg.DefaultCountryCode, "country-code", cfg.DefaultCountryCode, "default country calling code")
+	registerDevFakeFlag(flags, &cfg.DevFake)
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("parse command-line flags: %w", err)
 	}
