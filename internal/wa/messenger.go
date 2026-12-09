@@ -26,6 +26,64 @@ func (m *Manager) SendText(ctx context.Context, chat types.JID, text string) err
 	return nil
 }
 
+// SendImage uploads a small image and sends it without exposing a filesystem path.
+func (m *Manager) SendImage(ctx context.Context, chat types.JID, data []byte, mimetype, caption string) error {
+	const maxImageBytes = 5 << 20
+	if chat.IsEmpty() || len(data) == 0 || len(data) > maxImageBytes ||
+		(mimetype != "image/png" && mimetype != "image/jpeg" && mimetype != "image/webp") {
+		return fmt.Errorf("image data or destination is invalid")
+	}
+	tmpDir := filepath.Join(m.dataDir, "tmp")
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		return fmt.Errorf("create image temp directory: %w", err)
+	}
+	tmpInfo, err := os.Lstat(tmpDir)
+	if err != nil || tmpInfo.Mode()&os.ModeSymlink != 0 || !tmpInfo.IsDir() {
+		return fmt.Errorf("image temp directory is invalid")
+	}
+	if err := os.Chmod(tmpDir, 0o700); err != nil {
+		return fmt.Errorf("secure image temp directory: %w", err)
+	}
+	source, err := os.CreateTemp(tmpDir, "image-*")
+	if err != nil {
+		return fmt.Errorf("create image temp file: %w", err)
+	}
+	defer func() {
+		_ = source.Close()
+		_ = os.Remove(source.Name())
+	}()
+	if _, err := source.Write(data); err != nil {
+		return fmt.Errorf("write image temp file: %w", err)
+	}
+	if _, err := source.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("rewind image temp file: %w", err)
+	}
+	upload, err := os.CreateTemp(tmpDir, "image-upload-*")
+	if err != nil {
+		return fmt.Errorf("create image upload temp file: %w", err)
+	}
+	defer func() {
+		_ = upload.Close()
+		_ = os.Remove(upload.Name())
+	}()
+	response, err := m.client.UploadReader(ctx, source, upload, whatsmeow.MediaImage)
+	if err != nil {
+		return fmt.Errorf("upload image: %w", err)
+	}
+	message := &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+		URL: &response.URL, DirectPath: &response.DirectPath, MediaKey: response.MediaKey,
+		FileEncSHA256: response.FileEncSHA256, FileSHA256: response.FileSHA256,
+		FileLength: &response.FileLength, Mimetype: &mimetype,
+	}}
+	if caption != "" {
+		message.ImageMessage.Caption = &caption
+	}
+	if _, err := m.client.SendMessage(ctx, chat, message); err != nil {
+		return fmt.Errorf("send image: %w", err)
+	}
+	return nil
+}
+
 // DownloadToFile streams WhatsApp media into a caller-provided file.
 func (m *Manager) DownloadToFile(ctx context.Context, message whatsmeow.DownloadableMessage, file whatsmeow.File) error {
 	if err := m.client.DownloadToFile(ctx, message, file); err != nil {

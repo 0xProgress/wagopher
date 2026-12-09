@@ -10,13 +10,13 @@
 | 5. Antidelete and antiedit | done | Verified revoke/edit event shapes, scope-gated cache lookup, bounded async forwarding, 25 MB `UploadReader` media sends, and capped/cleaned edit history. Fake API injection and text smoke tests pass. Real WhatsApp event semantics and media forwarding still require a phone. |
 | 6. Antiviewonce | done | Detects whatsmeow wrappers and image/video/audio flags; stores only in-scope, policy-enabled media; supports auto and matching-owner-reaction forwarding with persisted duplicate prevention and expiry notices. Fake API end-to-end tests pass. Real WhatsApp behaviour remains unverified. |
 | 7. Away message | done | Private/group scope filtering, timezone-aware schedules, randomized bounded worker, atomic per-chat cooldown persistence, `/away` settings command, and fake-backed schedule/cooldown tests. Phone-level delivery still requires manual verification. |
-| 8. Utilities | todo | |
+| 8. Utilities | doing | Added `/time`, `/qr`, and `/currency` with timezone resolution, bounded image sends, an hourly rate cache, and unit tests. |
 | 9. Web API | todo | |
 | 10. Web UI | todo | |
 | 11. Packaging and docs | todo | |
 | 12. Hardening | todo | |
 
-- Last command: `go test ./... && go vet ./...`
+- Last command: `gofmt -w internal/cmds/time.go internal/cmds/qr.go internal/cmds/currency.go internal/cmds/utilities_test.go internal/wa/messenger.go && go test ./... && go vet ./...`
 - Note: a live-process devfake media smoke run was correctly paused by the 90% disk watermark (runner filesystem was 93% full); deterministic component-level fake end-to-end media tests pass with a simulated low-usage filesystem.
 - Manual test: enable `/away on`, set `/away schedule 22:00-07:00`, and message the linked account from another phone both inside and outside that local-time window; repeat within the cooldown and after it expires.
-- Next step: implement Phase 8 utility commands in the documented order.
+- Next step: implement `/getpp` with normalized phone numbers and bounded profile-image retrieval.
