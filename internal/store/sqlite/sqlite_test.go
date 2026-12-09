@@ -40,8 +40,8 @@ func TestSettingsPersistWithDefaultsAndMigrations(t *testing.T) {
 	if err := settings.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 5 {
-		t.Fatalf("schema version = %d, want 5", version)
+	if version != 6 {
+		t.Fatalf("schema version = %d, want 6", version)
 	}
 	if err := settings.Close(); err != nil {
 		t.Fatal(err)
@@ -195,6 +195,35 @@ func TestViewOnceForwardingIsRecordedOnce(t *testing.T) {
 	loaded, found, err := settings.GetMessage(ctx, message.AccountID, message.ChatJID, message.MessageID)
 	if err != nil || !found || !loaded.Forwarded {
 		t.Fatalf("forwarded cache row = %#v, found=%t, err=%v", loaded, found, err)
+	}
+}
+
+func TestAwayCooldownIsPerChatAndAllowsAfterExpiry(t *testing.T) {
+	ctx := context.Background()
+	settings, err := Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer settings.Close()
+	now := time.Now().Unix()
+	allowed, err := settings.CanSendAway(ctx, "owner", "123@s.whatsapp.net", now, 3600)
+	if err != nil || !allowed {
+		t.Fatalf("initial away reply = %t, %v", allowed, err)
+	}
+	allowed, err = settings.CanSendAway(ctx, "owner", "123@s.whatsapp.net", now+3599, 3600)
+	if err != nil || allowed {
+		t.Fatalf("cooldown away reply = %t, %v", allowed, err)
+	}
+	allowed, err = settings.CanSendAway(ctx, "owner", "456@s.whatsapp.net", now+1, 3600)
+	if err != nil || !allowed {
+		t.Fatalf("separate chat away reply = %t, %v", allowed, err)
+	}
+	allowed, err = settings.CanSendAway(ctx, "owner", "123@s.whatsapp.net", now+3600, 3600)
+	if err != nil || !allowed {
+		t.Fatalf("expired cooldown away reply = %t, %v", allowed, err)
+	}
+	if _, err := settings.CanSendAway(ctx, "owner", "123@s.whatsapp.net", now, 0); err == nil {
+		t.Fatal("expected invalid away cooldown to fail")
 	}
 }
 

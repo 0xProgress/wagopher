@@ -191,3 +191,29 @@ func TestSettingsCommandUsesSharedStore(t *testing.T) {
 		t.Fatalf("unexpected settings replies: %#v", messenger.sent)
 	}
 }
+
+func TestAwayCommandPersistsSettings(t *testing.T) {
+	messenger := &fakeMessenger{}
+	settings := newFakeSettings()
+	dispatcher := NewDispatcher(DefaultRegistry(), messenger, "/", true, nil)
+	dispatcher.SetSettingsStore(settings, "owner")
+	for _, text := range []string{
+		"/away on",
+		"/away set I'll get back to you",
+		"/away schedule 22:00-07:00",
+		"/away schedule off",
+		"/away off",
+	} {
+		if err := dispatcher.Dispatch(context.Background(), IncomingMessage{FromMe: true, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if settings.values["away"] != "off" ||
+		settings.values["away_text"] != "I'll get back to you" ||
+		settings.values["away_schedule"] != "" {
+		t.Fatalf("unexpected away settings: %#v", settings.values)
+	}
+	if len(messenger.sent) != 5 || messenger.sent[0] != "Away replies turned on." || messenger.sent[3] != "Away schedule disabled." {
+		t.Fatalf("unexpected away command replies: %#v", messenger.sent)
+	}
+}

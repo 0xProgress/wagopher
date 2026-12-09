@@ -20,6 +20,7 @@ type Router struct {
 	ctx             context.Context
 	cacheHandler    MessageHandler
 	privacyHandlers []MessageHandler
+	awayHandler     MessageHandler
 	dispatcher      *cmds.Dispatcher
 	logger          *slog.Logger
 }
@@ -47,6 +48,11 @@ func (r *Router) AddPrivacyHandler(handler MessageHandler) {
 	}
 }
 
+// SetAwayHandler installs the asynchronous away-reply stage after privacy handlers.
+func (r *Router) SetAwayHandler(handler MessageHandler) {
+	r.awayHandler = handler
+}
+
 // Handle routes known WhatsApp event types and silently ignores the rest.
 func (r *Router) Handle(event any) {
 	defer func() {
@@ -70,6 +76,9 @@ func (r *Router) handleMessage(message *events.Message) {
 	}
 	for _, handler := range r.privacyHandlers {
 		r.runMessageHandler(handler, message)
+	}
+	if r.awayHandler != nil {
+		r.runMessageHandler(r.awayHandler, message)
 	}
 	if r.dispatcher != nil && !message.IsEdit && message.Info.Edit != types.EditAttributeMessageEdit {
 		if err := r.dispatcher.Dispatch(r.ctx, cmds.IncomingMessage{

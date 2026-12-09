@@ -82,9 +82,15 @@ func run(args []string) error {
 		return fmt.Errorf("initialize privacy handlers: %w", err)
 	}
 	defer privacyHandler.Close()
+	awayHandler, err := features.NewAwayHandler(ctx, accountID, settings, settings, manager, logger, features.AwayOptions{})
+	if err != nil {
+		return fmt.Errorf("initialize away handler: %w", err)
+	}
+	defer awayHandler.Close()
 	router := wa.NewRouter(ctx, dispatcher, logger)
 	router.SetCacheHandler(cacheService.HandleEvent)
 	router.AddPrivacyHandler(privacyHandler.HandleEvent)
+	router.SetAwayHandler(awayHandler.HandleEvent)
 	manager.AddEventHandler(router.Handle)
 
 	if err := manager.Connect(ctx, cfg.PairPhone); err != nil && !errors.Is(err, context.Canceled) {

@@ -33,3 +33,8 @@ type MessageStore interface {
 	ListMessages(ctx context.Context, accountID string) ([]CachedMessage, error)
 	DeleteMessage(ctx context.Context, accountID, chatJID, messageID string) error
 }
+
+// AwayStore atomically limits away replies per chat and account.
+type AwayStore interface {
+	CanSendAway(ctx context.Context, accountID, chatJID string, now, cooldownSeconds int64) (bool, error)
+}
