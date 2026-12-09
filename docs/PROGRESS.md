@@ -11,13 +11,13 @@
 | 6. Antiviewonce | done | Detects whatsmeow wrappers and image/video/audio flags; stores only in-scope, policy-enabled media; supports auto and matching-owner-reaction forwarding with persisted duplicate prevention and expiry notices. Fake API end-to-end tests pass. Real WhatsApp behaviour remains unverified. |
 | 7. Away message | done | Private/group scope filtering, timezone-aware schedules, randomized bounded worker, atomic per-chat cooldown persistence, `/away` settings command, and fake-backed schedule/cooldown tests. Phone-level delivery still requires manual verification. |
 | 8. Utilities | done | Completed `/time`, `/qr`, `/currency`, `/getpp`, `/sticker`, `/toimg`, `/calc`, `/remind`, `/save`, `/status`, `/ghost`, and `/dl`; added persisted reminders, bounded workers, WhatsApp media send support, and SSRF-safe direct/yt-dlp networking tests. |
-| 9. Web API | todo | |
-| 10. Web UI | todo | |
+| 9. Web API | done | Embedded dashboard endpoints, WhatsApp OTP authentication, hashed one-time setup token, hashed sessions, CSRF, rate limits, SSE, settings, chats, stats, logs, pairing, account, and authorization-number APIs are implemented. |
+| 10. Web UI | doing | Responsive embedded Alpine CSP dashboard and setup wizard are implemented; finish browser verification and complete remaining page/API interactions. |
 | 11. Packaging and docs | todo | |
 | 12. Hardening | todo | |
 
-- Last command: `test -z "$(gofmt -l ...)" && CGO_ENABLED=0 go build ./... && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 go test ./... && CGO_ENABLED=0 go test -tags devfake ./...`
+- Last command: `CGO_ENABLED=0 go test ./... && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 go build ./... && node --check internal/web/ui/app.js`
 - Note: a live-process devfake media smoke run was correctly paused by the 90% disk watermark (runner filesystem was 93% full); deterministic component-level fake end-to-end media tests pass with a simulated low-usage filesystem.
 - Manual test: enable `/away on`, set `/away schedule 22:00-07:00`, and message the linked account from another phone both inside and outside that local-time window; repeat within the cooldown and after it expires.
 - Manual test: reply to an image and a short video with `/sticker`, reply to a sticker with `/toimg`, reply to a status with `/save`, schedule `/remind 1m check in`, toggle `/status on|off` and `/ghost on|off`, and try `/dl` with a direct public media link and an unsupported/private URL. The devfake smoke verifies `/calc` dispatch; real WhatsApp media/status behavior still needs a phone.
-- Next step: implement Phase 9 web API authentication and endpoints.
+- Next step: finish Phase 10 dashboard interactions and verify the setup/login flows in devfake mode at desktop and mobile widths.

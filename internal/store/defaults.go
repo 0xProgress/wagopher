@@ -70,8 +70,8 @@ func ValidateSetting(key, value string) error {
 			return errors.New("mode must be react or auto")
 		}
 	case "cache_media":
-		if !isOneOf(value, "off", "viewonce_only", "private", "groups", "all") {
-			return errors.New("cache_media must be off, viewonce_only, private, groups, or all")
+		if !isOneOf(value, "off", "viewonce_only", "private", "groups", "all", "chats") {
+			return errors.New("cache_media must be off, viewonce_only, private, groups, all, or chats")
 		}
 	case "away", "away_groups", "owner_only", "status_auto_view", "ghost":
 		if value != "on" && value != "off" {

@@ -9,3 +9,6 @@
 - Persist reminders as pending rows and mark them sent in the same transaction that claims them; this provides at-most-once delivery across restarts and prunes sent rows after seven days.
 - Keep `/status` and `/ghost` off by default. Status auto-view sends read receipts only for incoming status updates; ghost mode changes the account-wide WhatsApp read-receipt privacy setting.
 - Route yt-dlp traffic through a loopback-only HTTP/CONNECT proxy that resolves and rejects non-public addresses for every destination; direct downloads use the same validated, IP-pinned transport.
+- Vendor Alpine.js 3.17.6's CSP build rather than its regular runtime-evaluation build; this keeps the embedded UI compatible with the dashboard's strict `script-src 'self'` policy without `unsafe-eval`.
+- Persist setup-token digests only, reuse an unconsumed digest across restarts, delete it when redeemed, and issue a new token after account logout so the one-time link survives process restarts without persisting the secret.
+- Allow `cache_media: chats` as a scope because the settings schema already includes `cache_media_chats` and the dashboard's specific-chat picker must be able to configure it.

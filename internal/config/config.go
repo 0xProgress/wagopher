@@ -20,6 +20,7 @@ type Config struct {
 	Port               int    `yaml:"port"`
 	Debug              bool   `yaml:"debug"`
 	DefaultCountryCode string `yaml:"default_country_code"`
+	SetupToken         string `yaml:"-"`
 	PairPhone          string `yaml:"-"`
 	ConfigFile         string `yaml:"-"`
 	Version            bool   `yaml:"-"`
@@ -97,6 +98,8 @@ func applyEnvironment(cfg *Config) error {
 		"WAGOPHER_HOST":                 &cfg.Host,
 		"WAGOPHER_DEFAULT_COUNTRY_CODE": &cfg.DefaultCountryCode,
 		"WAGOPHER_PAIR_PHONE":           &cfg.PairPhone,
+		"WAGOPHER_SETUP_TOKEN":          &cfg.SetupToken,
+		"SETUP_TOKEN":                   &cfg.SetupToken,
 	} {
 		if value, ok := os.LookupEnv(key); ok {
 			*target = value

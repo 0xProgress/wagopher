@@ -7,10 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/0xProgress/wagopher/internal/cache"
 	"github.com/0xProgress/wagopher/internal/cmds"
@@ -18,6 +22,7 @@ import (
 	"github.com/0xProgress/wagopher/internal/features"
 	"github.com/0xProgress/wagopher/internal/store/sqlite"
 	"github.com/0xProgress/wagopher/internal/wa"
+	"github.com/0xProgress/wagopher/internal/web"
 )
 
 var version = "dev"
@@ -30,6 +35,13 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && (args[0] == "login-code" || args[0] == "setup-token") {
+		cfg, err := config.Load(args[1:])
+		if err != nil {
+			return err
+		}
+		return runRecoveryCommand(args[0], cfg)
+	}
 	cfg, err := config.Load(args)
 	if err != nil {
 		return err
@@ -111,9 +123,99 @@ func run(args []string) error {
 	router.SetAwayHandler(awayHandler.HandleEvent)
 	manager.AddEventHandler(router.Handle)
 
+	var setupToken, setupTokenPath string
+	var setupTokenHash [32]byte
+	hasSetupHash := false
+	if !manager.IsLinked() {
+		if cfg.SetupToken != "" {
+			setupToken, setupTokenPath, err = web.PrepareSetupToken(cfg.DataDir, cfg.SetupToken)
+			if err != nil {
+				return fmt.Errorf("prepare dashboard setup token: %w", err)
+			}
+		} else {
+			setupTokenHash, setupTokenPath, err = web.LoadSetupTokenHash(cfg.DataDir)
+			if errors.Is(err, os.ErrNotExist) {
+				setupToken, setupTokenPath, err = web.PrepareSetupToken(cfg.DataDir, "")
+			} else if err == nil {
+				hasSetupHash = true
+			}
+			if err != nil {
+				return fmt.Errorf("prepare dashboard setup token: %w", err)
+			}
+		}
+	}
+	ownerNumber := func() string {
+		return manager.OwnJID().User
+	}
+	auth, err := web.NewAuthManager(web.AuthOptions{
+		AccountID: accountID, OwnerNumberFunc: ownerNumber, DefaultCountry: cfg.DefaultCountryCode,
+		ProjectName: "wagopher", SetupToken: setupToken, SetupTokenPath: setupTokenPath,
+		SetupTokenHash: setupTokenHash, HasSetupHash: hasSetupHash,
+		Numbers: settings, Sender: manager,
+	})
+	if err != nil {
+		return fmt.Errorf("initialize dashboard authentication: %w", err)
+	}
+	pairing := newPairingBridge(manager, auth.InvalidateSetupToken)
+	startConsole(ctx, auth, cfg, logger)
+	dashboard, err := web.NewServer(web.APIOptions{
+		Auth: auth, Settings: settings, Numbers: settings, AccountID: accountID,
+		OwnerNumberFunc: ownerNumber, CountryCode: cfg.DefaultCountryCode,
+		Pairing: pairing, Linked: manager.IsLinked, Connected: manager.IsConnected, Chats: manager.ListChats,
+		Stats: cacheService.DashboardStats, WipeCache: cacheService.Wipe,
+		Reconnect: manager.Reconnect, LogoutAccount: manager.Logout,
+		ResetSetupToken: func() error {
+			token, path, err := web.PrepareSetupToken(cfg.DataDir, "")
+			if err != nil {
+				return err
+			}
+			if err := auth.ResetSetupToken(token, path); err != nil {
+				return err
+			}
+			fmt.Printf("One-time setup link: http://%s:%d/setup?token=%s\n",
+				cfg.Host, cfg.Port, url.QueryEscape(token))
+			fmt.Println("Keep this link private; it expires after WhatsApp is linked.")
+			return nil
+		},
+		Version: version, Logger: logger,
+	})
+	if err != nil {
+		return fmt.Errorf("initialize dashboard server: %w", err)
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, fmt.Sprint(cfg.Port)))
+	if err != nil {
+		return fmt.Errorf("listen for dashboard connections: %w", err)
+	}
+	httpServer := &http.Server{
+		Handler: dashboard.Handler(), ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,
+	}
+	serveErrors := make(chan error, 1)
+	go func() {
+		if err := httpServer.Serve(listener); err != nil && err != http.ErrServerClosed {
+			serveErrors <- err
+		}
+	}()
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := httpServer.Shutdown(shutdownCtx); err != nil {
+			logger.Warn("could not shut down dashboard server cleanly")
+		}
+	}()
+	fmt.Printf("Dashboard listening on http://%s:%d\n", cfg.Host, cfg.Port)
+	if setupToken != "" {
+		fmt.Printf("One-time setup link: http://%s:%d/setup?token=%s\n", cfg.Host, cfg.Port, url.QueryEscape(setupToken))
+		fmt.Println("Keep this link private; it expires after WhatsApp is linked.")
+	}
+
 	if err := manager.Connect(ctx, cfg.PairPhone); err != nil && !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("connect WhatsApp client: %w", err)
 	}
-	<-ctx.Done()
+	select {
+	case <-ctx.Done():
+	case err := <-serveErrors:
+		return fmt.Errorf("dashboard server stopped: %w", err)
+	}
 	return nil
 }

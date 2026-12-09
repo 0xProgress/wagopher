@@ -27,6 +27,7 @@ func TestValidateSetting(t *testing.T) {
 		{"antiviewonce_mode", "auto", true},
 		{"antiviewonce_mode", "all", false},
 		{"cache_media", "viewonce_only", true},
+		{"cache_media", "chats", true},
 		{"cache_media", "anything", false},
 		{"cache_ttl_h", "24", true},
 		{"cache_ttl_h", "23", false},

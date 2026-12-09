@@ -32,6 +32,7 @@ type MessageStore interface {
 	DeleteExpiredMessages(ctx context.Context, now int64) ([]CachedMessage, error)
 	ListMessages(ctx context.Context, accountID string) ([]CachedMessage, error)
 	DeleteMessage(ctx context.Context, accountID, chatJID, messageID string) error
+	DeleteMessages(ctx context.Context, accountID string) ([]CachedMessage, error)
 }
 
 // AwayStore atomically limits away replies per chat and account.

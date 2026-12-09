@@ -40,9 +40,10 @@ func TestSettingsPersistWithDefaultsAndMigrations(t *testing.T) {
 	if err := settings.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 7 {
-		t.Fatalf("schema version = %d, want 7", version)
+	if version != 8 {
+		t.Fatalf("schema version = %d, want 8", version)
 	}
+
 	if err := settings.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +59,32 @@ func TestSettingsPersistWithDefaultsAndMigrations(t *testing.T) {
 	value, ok, err = settings.GetSetting(ctx, "owner", "antidelete")
 	if err != nil || !ok || value != "private" {
 		t.Fatalf("persisted setting = %q, %t, %v", value, ok, err)
+	}
+}
+
+func TestAuthorizedNumbersPersistAndDeduplicate(t *testing.T) {
+	settings, err := Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer settings.Close()
+	ctx := context.Background()
+	if err := settings.AddAuthorizedNumber(ctx, "owner", "2348012345678"); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.AddAuthorizedNumber(ctx, "owner", "2348012345678"); err != nil {
+		t.Fatal(err)
+	}
+	numbers, err := settings.ListAuthorizedNumbers(ctx, "owner")
+	if err != nil || len(numbers) != 1 || numbers[0] != "2348012345678" {
+		t.Fatalf("authorized numbers = %#v, %v", numbers, err)
+	}
+	if err := settings.RemoveAuthorizedNumber(ctx, "owner", "2348012345678"); err != nil {
+		t.Fatal(err)
+	}
+	numbers, err = settings.ListAuthorizedNumbers(ctx, "owner")
+	if err != nil || len(numbers) != 0 {
+		t.Fatalf("numbers after removal = %#v, %v", numbers, err)
 	}
 }
 
@@ -135,6 +162,30 @@ func TestMessageCacheStoresExpiresAndClearsMedia(t *testing.T) {
 	expired, err := settings.DeleteExpiredMessages(ctx, 200)
 	if err != nil || len(expired) != 1 || expired[0].MessageID != message.MessageID {
 		t.Fatalf("expired messages = %#v, %v", expired, err)
+	}
+}
+
+func TestDeleteMessagesReturnsFilesAndRemovesAccountRows(t *testing.T) {
+	ctx := context.Background()
+	settings, err := Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer settings.Close()
+	message := store.CachedMessage{
+		AccountID: "owner", ChatJID: "123@s.whatsapp.net", MessageID: "wipe-me",
+		SenderJID: "123@s.whatsapp.net", Timestamp: 100, Kind: "image",
+		MediaPath: "/media/private-file", ExpiresAt: 200,
+	}
+	if _, err := settings.SaveMessage(ctx, message); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := settings.DeleteMessages(ctx, "owner")
+	if err != nil || len(deleted) != 1 || deleted[0].MediaPath != message.MediaPath {
+		t.Fatalf("deleted messages = %#v, %v", deleted, err)
+	}
+	if _, found, err := settings.GetMessage(ctx, "owner", message.ChatJID, message.MessageID); err != nil || found {
+		t.Fatalf("message remained after wipe: found=%t err=%v", found, err)
 	}
 }
 

@@ -28,3 +28,10 @@ type ReminderStore interface {
 	CreateReminder(ctx context.Context, accountID, chatJID, text string, dueAt time.Time) error
 	ClaimDueReminders(ctx context.Context, accountID string, now time.Time) ([]Reminder, error)
 }
+
+// AuthorizedNumberStore persists extra numbers permitted to request dashboard login codes.
+type AuthorizedNumberStore interface {
+	ListAuthorizedNumbers(ctx context.Context, accountID string) ([]string, error)
+	AddAuthorizedNumber(ctx context.Context, accountID, number string) error
+	RemoveAuthorizedNumber(ctx context.Context, accountID, number string) error
+}

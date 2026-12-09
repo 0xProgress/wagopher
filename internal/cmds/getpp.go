@@ -82,6 +82,11 @@ func normalizePhoneNumber(value, countryCode string) (string, error) {
 	return number, nil
 }
 
+// NormalizePhoneNumber uses the utility command's canonical international number parsing.
+func NormalizePhoneNumber(value, countryCode string) (string, error) {
+	return normalizePhoneNumber(value, countryCode)
+}
+
 func digitsOnly(value string) string {
 	var digits strings.Builder
 	for _, char := range value {

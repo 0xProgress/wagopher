@@ -255,6 +255,18 @@ func (s *Store) ListMessages(ctx context.Context, accountID string) ([]store.Cac
 	return messages, nil
 }
 
+// DeleteMessages removes an account's cached rows and returns paths for cleanup.
+func (s *Store) DeleteMessages(ctx context.Context, accountID string) ([]store.CachedMessage, error) {
+	messages, err := s.ListMessages(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM messages WHERE account_id = ?`, accountID); err != nil {
+		return nil, fmt.Errorf("delete cached messages: %w", err)
+	}
+	return messages, nil
+}
+
 // DeleteMessage removes one cached row and returns no media-file cleanup information.
 func (s *Store) DeleteMessage(ctx context.Context, accountID, chatJID, messageID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)

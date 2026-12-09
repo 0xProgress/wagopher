@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/0xProgress/wagopher/internal/store"
+	"github.com/0xProgress/wagopher/internal/wa"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -81,14 +82,15 @@ type injectReactionRequest struct {
 
 // Backend simulates pairing, message delivery, and event injection for development.
 type Backend struct {
-	mu       sync.RWMutex
-	handler  func(any)
-	outbox   []SentMessage
-	linked   bool
-	server   *http.Server
-	listener net.Listener
-	logger   *slog.Logger
-	nextID   uint64
+	mu            sync.RWMutex
+	handler       func(any)
+	outbox        []SentMessage
+	linked        bool
+	server        *http.Server
+	listener      net.Listener
+	logger        *slog.Logger
+	nextID        uint64
+	pairingEvents chan wa.PairingEvent
 }
 
 // New creates an unlinked fake WhatsApp account.
@@ -96,7 +98,7 @@ func New(logger *slog.Logger) *Backend {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Backend{logger: logger}
+	return &Backend{logger: logger, pairingEvents: make(chan wa.PairingEvent, 16)}
 }
 
 // AddEventHandler registers the application event router.
@@ -132,11 +134,79 @@ func (b *Backend) Connect(_ context.Context, pairPhone string) error {
 	}()
 	if pairPhone != "" {
 		fmt.Println("Development pairing code: DEVFAKE")
+		b.emitPairing(wa.PairingEvent{Type: "phone_code", Code: "DEVFAKE"})
 	} else {
 		fmt.Println("Development QR: DEVFAKE-QR")
+		b.emitPairing(wa.PairingEvent{Type: "qr", Code: "DEVFAKE-QR"})
 	}
 	fmt.Println("Devfake API listening on http://127.0.0.1:8081")
 	return nil
+}
+
+// IsLinked reports whether the fake account has been linked through its local test API.
+func (b *Backend) IsLinked() bool {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.linked
+}
+
+// IsConnected reports the simulated connection state.
+func (b *Backend) IsConnected() bool {
+	return b.IsLinked()
+}
+
+// StartQR sends a fake pairing QR event for dashboard testing.
+func (b *Backend) StartQR(context.Context) error {
+	if b.IsLinked() {
+		return errors.New("fake account is already linked")
+	}
+	b.emitPairing(wa.PairingEvent{Type: "qr", Code: "DEVFAKE-QR"})
+	return nil
+}
+
+// PairingEvents returns the bounded fake pairing event stream.
+func (b *Backend) PairingEvents() <-chan wa.PairingEvent {
+	return b.pairingEvents
+}
+
+// PairPhone returns the fixed phone-pairing code used in development.
+func (b *Backend) PairPhone(context.Context, string) (string, error) {
+	if b.IsLinked() {
+		return "", errors.New("fake account is already linked")
+	}
+	b.emitPairing(wa.PairingEvent{Type: "phone_code", Code: "DEVFAKE"})
+	return "DEVFAKE", nil
+}
+
+// Reconnect is an immediate success for the in-process fake account.
+func (b *Backend) Reconnect(context.Context) error {
+	if !b.IsLinked() {
+		return errors.New("fake account is not linked")
+	}
+	return nil
+}
+
+// Logout clears the fake account's linked state.
+func (b *Backend) Logout(context.Context) error {
+	b.mu.Lock()
+	b.linked = false
+	b.mu.Unlock()
+	return nil
+}
+
+func (b *Backend) emitPairing(event wa.PairingEvent) {
+	select {
+	case b.pairingEvents <- event:
+	default:
+		select {
+		case <-b.pairingEvents:
+		default:
+		}
+		select {
+		case b.pairingEvents <- event:
+		default:
+		}
+	}
 }
 
 // Handler returns the development-only event and outbox API.
@@ -259,6 +329,16 @@ func (b *Backend) OwnJID() types.JID {
 	return types.NewJID("10000000000", types.DefaultUserServer)
 }
 
+// ListChats exposes only the simulated self-chat in development mode.
+func (b *Backend) ListChats(_ context.Context, query string) ([]map[string]string, error) {
+	const chatName = "Development self-chat"
+	if query != "" && !strings.Contains(strings.ToLower(chatName), strings.ToLower(query)) &&
+		!strings.Contains(strings.ToLower(b.OwnJID().String()), strings.ToLower(query)) {
+		return []map[string]string{}, nil
+	}
+	return []map[string]string{{"id": b.OwnJID().String(), "name": chatName}}, nil
+}
+
 // Close gracefully shuts down the fake API server.
 func (b *Backend) Close() error {
 	b.mu.Lock()
@@ -291,6 +371,7 @@ func (b *Backend) link(w http.ResponseWriter, _ *http.Request) {
 	b.mu.Lock()
 	b.linked = true
 	b.mu.Unlock()
+	b.emitPairing(wa.PairingEvent{Type: "success"})
 	writeJSON(w, http.StatusOK, map[string]bool{"linked": true})
 }
 

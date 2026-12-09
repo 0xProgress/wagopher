@@ -157,6 +157,61 @@ func (s *Service) Close() {
 	s.workers.Wait()
 }
 
+// Wipe removes cached rows and managed media for the current account.
+func (s *Service) Wipe(ctx context.Context) (int64, error) {
+	s.diskMu.Lock()
+	defer s.diskMu.Unlock()
+	messages, err := s.repository.DeleteMessages(ctx, s.accountID)
+	if err != nil {
+		return 0, fmt.Errorf("delete cached message rows: %w", err)
+	}
+	var freed int64
+	for len(s.jobs) > 0 {
+		<-s.jobs
+	}
+	for _, message := range messages {
+		path, managed := s.managedPath(message.MediaPath)
+		if !managed {
+			continue
+		}
+		info, statErr := os.Stat(path)
+		if statErr == nil {
+			if removeErr := os.Remove(path); removeErr == nil {
+				freed += info.Size()
+			}
+		}
+	}
+	return freed, nil
+}
+
+// DashboardStats reports bounded cache and worker metrics for the dashboard.
+func (s *Service) DashboardStats(ctx context.Context) map[string]any {
+	result := map[string]any{
+		"queue_depth": len(s.jobs), "queue_capacity": cap(s.jobs),
+		"cache_limit_bytes": s.options.MaxTotalBytes,
+	}
+	messages, err := s.repository.ListMessages(ctx, s.accountID)
+	if err != nil {
+		return result
+	}
+	result["cached_messages"] = len(messages)
+	var mediaBytes int64
+	for _, message := range messages {
+		path, managed := s.managedPath(message.MediaPath)
+		if !managed {
+			continue
+		}
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			mediaBytes += info.Size()
+		}
+	}
+	result["cache_bytes"] = mediaBytes
+	if usage, err := s.options.DiskUsage(s.dataDir); err == nil {
+		result["disk_usage_percent"] = usage * 100
+	}
+	return result
+}
+
 func (s *Service) handleMessage(event *events.Message) error {
 	if event == nil {
 		return nil
