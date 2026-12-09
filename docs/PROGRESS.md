@@ -3,8 +3,8 @@
 | Phase | Status | Summary |
 |---|---|---|
 | 0. Bootstrap | done | Go module, entrypoint, Makefile, example config, CI, and ignores added; build, vet, and tests passed. |
-| 1. Config and WhatsApp connection | doing | Next implement configuration and logging before the WhatsApp client. |
-| 2. Messenger, router, commands | todo | |
+| 1. Config and WhatsApp connection | done | Config precedence/validation, structured logging, pure-Go WhatsApp store, QR/pair-code pairing, reconnect, shutdown, and startup tests are in place. |
+| 2. Messenger, router, commands | doing | Next add the Messenger interface, bounded command registry, event router, fake backend, and core commands. |
 | 3. Store and settings | todo | |
 | 4. Cache and media pipeline | todo | |
 | 5. Antidelete and antiedit | todo | |
@@ -16,5 +16,5 @@
 | 11. Packaging and docs | todo | |
 | 12. Hardening | todo | |
 
-- Last command: `make build && ./bin/wagopher --version && make lint && make test && CGO_ENABLED=0 go build ./...`
-- Next step: read the Phase 1 connection requirements and implement config and logging.
+- Last command: `make dist`
+- Next step: implement Phase 2's Messenger abstraction and command registry.
