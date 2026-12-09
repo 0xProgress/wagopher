@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -124,6 +125,17 @@ func (b *Backend) SendText(ctx context.Context, chat types.JID, text string) err
 	if len(b.outbox) > maxOutbox {
 		copy(b.outbox, b.outbox[len(b.outbox)-maxOutbox:])
 		b.outbox = b.outbox[:maxOutbox]
+	}
+	return nil
+}
+
+// DownloadToFile writes a small deterministic attachment for injected media.
+func (b *Backend) DownloadToFile(ctx context.Context, _ whatsmeow.DownloadableMessage, file whatsmeow.File) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(file, "devfake-media"); err != nil {
+		return fmt.Errorf("write fake media: %w", err)
 	}
 	return nil
 }

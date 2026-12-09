@@ -19,6 +19,7 @@ var defaultSettings = map[string]string{
 	"antiviewonce":       "off",
 	"antiviewonce_mode":  "react",
 	"cache_media":        "off",
+	"cache_ttl_h":        "48",
 	"antidelete_chats":   "",
 	"antiedit_chats":     "",
 	"antiviewonce_chats": "",
@@ -78,6 +79,11 @@ func ValidateSetting(key, value string) error {
 		hours, err := strconv.Atoi(value)
 		if err != nil || hours < 1 || hours > 168 {
 			return errors.New("away cooldown must be between 1 and 168 hours")
+		}
+	case "cache_ttl_h":
+		hours, err := strconv.Atoi(value)
+		if err != nil || hours < 24 || hours > 168 {
+			return errors.New("cache retention must be between 24 and 168 hours")
 		}
 	case "away_schedule":
 		if value != "" && !validSchedule(value) {

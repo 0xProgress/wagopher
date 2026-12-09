@@ -45,7 +45,11 @@ func runSettings(ctx context.Context, commandCtx *Ctx, args []string) error {
 		}
 		response := "Updated " + key + "."
 		if key == "cache_media" && value != "off" {
-			response += " Media is retained for 48 hours, up to 500 MB."
+			retention, ok, err := commandCtx.Settings.GetSetting(ctx, commandCtx.AccountID, "cache_ttl_h")
+			if err != nil || !ok {
+				retention = "48"
+			}
+			response += fmt.Sprintf(" Media is retained for %s hours, up to 500 MB.", retention)
 		}
 		return commandCtx.Reply(response)
 	}

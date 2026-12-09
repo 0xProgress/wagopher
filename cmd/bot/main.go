@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/0xProgress/wagopher/internal/cache"
 	"github.com/0xProgress/wagopher/internal/cmds"
 	"github.com/0xProgress/wagopher/internal/config"
 	"github.com/0xProgress/wagopher/internal/store/sqlite"
@@ -68,9 +69,15 @@ func run(args []string) error {
 	if err := settings.EnsureDefaults(ctx, accountID); err != nil {
 		return fmt.Errorf("initialize account settings: %w", err)
 	}
+	cacheService, err := cache.NewService(ctx, cfg.DataDir, accountID, settings, settings, manager, logger, cache.Options{})
+	if err != nil {
+		return fmt.Errorf("initialize message cache: %w", err)
+	}
+	defer cacheService.Close()
 	dispatcher := cmds.NewDispatcher(nil, manager, "/", true, logger)
 	dispatcher.SetSettingsStore(settings, accountID)
 	router := wa.NewRouter(ctx, dispatcher, logger)
+	router.SetCacheHandler(cacheService.HandleEvent)
 	manager.AddEventHandler(router.Handle)
 
 	if err := manager.Connect(ctx, cfg.PairPhone); err != nil && !errors.Is(err, context.Canceled) {

@@ -89,6 +89,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_version`).Scan(&current); err != nil {
 		return fmt.Errorf("read migration version: %w", err)
 	}
+	maxVersion := 0
 	for _, file := range files {
 		if file.IsDir() || !strings.HasSuffix(file.Name(), ".sql") {
 			continue
@@ -100,6 +101,9 @@ func (s *Store) migrate(ctx context.Context) error {
 		version, err := strconv.Atoi(versionText)
 		if err != nil || version < 1 {
 			return fmt.Errorf("invalid migration version in %q", file.Name())
+		}
+		if version > maxVersion {
+			maxVersion = version
 		}
 		if version <= current {
 			continue
@@ -115,7 +119,16 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("begin migration %q: %w", file.Name(), err)
 		}
-		if _, err = tx.ExecContext(ctx, string(migration)); err == nil {
+		for _, statement := range strings.Split(string(migration), ";") {
+			statement = strings.TrimSpace(statement)
+			if statement == "" {
+				continue
+			}
+			if _, err = tx.ExecContext(ctx, statement); err != nil {
+				break
+			}
+		}
+		if err == nil {
 			_, err = tx.ExecContext(ctx, `INSERT INTO schema_version(version) VALUES (?)`, version)
 		}
 		if err != nil {
@@ -126,6 +139,9 @@ func (s *Store) migrate(ctx context.Context) error {
 			return fmt.Errorf("commit migration %q: %w", file.Name(), err)
 		}
 		current = version
+	}
+	if current > maxVersion {
+		return fmt.Errorf("database schema version %d is newer than supported version %d", current, maxVersion)
 	}
 	return nil
 }

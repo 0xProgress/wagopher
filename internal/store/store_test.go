@@ -28,6 +28,8 @@ func TestValidateSetting(t *testing.T) {
 		{"antiviewonce_mode", "all", false},
 		{"cache_media", "viewonce_only", true},
 		{"cache_media", "anything", false},
+		{"cache_ttl_h", "24", true},
+		{"cache_ttl_h", "23", false},
 		{"away_cooldown_h", "168", true},
 		{"away_cooldown_h", "0", false},
 		{"away_schedule", "22:00-07:00", true},
