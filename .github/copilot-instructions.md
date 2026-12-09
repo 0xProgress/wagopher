@@ -16,7 +16,7 @@ Read these before writing code (they are the source of truth):
 - `docs/Planning-Costs-and-Risks.md` : memory/disk budgets, reliability, security, Pterodactyl
 - `docs/Copilot-Build-Playbook.md` : the phase-by-phase tasks and the web UI spec
 
-If code and docs disagree, tell me and ask which to follow. Do not silently diverge.
+If code and docs disagree, follow the more specific document, record the discrepancy in `docs/DECISIONS.md`, and continue. Do not stop to ask; I may not be watching. For fully autonomous runs, follow `docs/AGENT-MASTER-PROMPT.md` (it overrides conflicting details in the other docs).
 
 ## Stack and layout
 
@@ -39,6 +39,7 @@ If code and docs disagree, tell me and ask which to follow. Do not silently dive
 10. **No placeholders:** no `TODO`, no `panic("not implemented")`, no fake data in finished code. If something can't be completed, say so explicitly.
 11. **Wrap whatsmeow behind small interfaces** (e.g. `Messenger` with `Send`, `React`, `Download`, `Upload`) so features can be unit-tested with fakes.
 12. **Every command and handler is wrapped in `recover()`**; a panic is logged once and never kills the process.
+13. **Dashboard login is a WhatsApp one-time code, not a static password.** The owner enters a phone number; if it is authorised the bot sends an 8-digit single-use code (5-minute expiry, hashed in memory, rate-limited, constant-time compare) over WhatsApp. Before WhatsApp is linked, a one-time setup token printed to the console gates the setup wizard. A console (stdin) `login-code` command is the recovery path. Never reveal whether a number is authorised. Never log codes or tokens. Full spec in `docs/AGENT-MASTER-PROMPT.md`.
 
 ## Conventions
 

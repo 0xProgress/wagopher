@@ -172,7 +172,8 @@ WhatsApp does not authorize unofficial clients. You can't remove this risk; you 
 | Subprocesses | Command injection via URLs/filenames | Use `exec.Command` with an argument list, **never** a shell string; `--` before URLs; validate input |
 | `/dl` | SSRF to internal addresses | Block private/loopback/link-local ranges, re-check after redirects, DNS-rebinding aware (resolve once, dial that IP) |
 | Files | Path traversal | Generate filenames yourself (IDs/UUIDs), never from user input |
-| Dashboard | Unauthorized access | Bind `127.0.0.1` on a PC; on a panel it must listen publicly, so **a password is mandatory** (refuse to start the dashboard without one, auto-generate on first run), password hash, secure cookies, CSRF protection, login rate limit, warn about plain HTTP |
+| Dashboard | Unauthorized access | Bind `127.0.0.1` on a PC; on a panel it must listen publicly, so login is a **WhatsApp one-time code** (8 digits, 5 min, single-use, hashed, attempt/request/IP rate limits, generic responses so numbers can't be enumerated). Before linking, a console-printed **setup token** gates the wizard. Recovery via console `login-code`. Hashed server-side sessions, secure cookies, CSRF, warn about plain HTTP |
+| Login codes sent over WhatsApp | Counts toward your send rate; fails if the account is disconnected or banned | Share the send rate limiter; console `login-code` recovery path; never auto-retry code sends in a loop |
 | Secrets | Passwords/tokens in logs or repo | Env vars or config file outside the repo, `.gitignore` `data/` and config, never log message bodies at INFO |
 | Dependencies | Supply-chain issues | Pin, run `govulncheck` in CI, keep deps few |
 | Self-chat forwards | Leaking content if you share the instance | Forward only to the account owner's JID, never configurable via chat input |
@@ -306,6 +307,7 @@ Add `net/http/pprof` on a localhost-only debug port; it makes memory questions a
 - [ ] Install script detects architecture and downloads the right binary
 - [ ] Optional tool downloads can't fail the install
 - [ ] Startup command uses `{{SERVER_PORT}}`
-- [ ] Variables: `ADMIN_PASSWORD`, `AUTO_UPDATE_TOOLS`, `GOMEMLIMIT`, `LOG_LEVEL`
+- [ ] Variables: `SETUP_TOKEN` (optional), `AUTO_UPDATE_TOOLS`, `GOMEMLIMIT`, `LOG_LEVEL`
+- [ ] Panel console accepts `login-code` and `setup-token` (stdin) for lockout recovery
 - [ ] "Server ready" detection string in the egg matches a line the bot prints once on start
 - [ ] Stop command is a signal (SIGTERM), not a console text command

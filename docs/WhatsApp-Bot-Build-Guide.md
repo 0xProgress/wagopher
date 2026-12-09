@@ -34,7 +34,7 @@ A step-by-step guide to replacing a bloated closed-source bot with a small, open
 | **Feature scope** | Every privacy feature is individually scoped (see the settings table): off, all chats, private only, groups only, or specific chats. |
 | **Safety defaults** | `owner_only` stays **on** (only you can run commands). That's access control, not a feature. |
 | **Where it runs** | 1) your PC during development, 2) a Pterodactyl panel host, 3) maybe a VPS later. Design for all three from day one. |
-| **Dashboard** | Baked into the bot binary (`embed.FS`), one process, one port. Scope: the single bot instance, not a multi-user portal. |
+| **Dashboard** | Baked into the bot binary (`embed.FS`), one process, one port. Scope: the single bot instance, not a multi-user portal. **Login: enter your number, receive a one-time code on WhatsApp.** |
 | **Licence** | **AGPL-3.0** (decide before the first public commit; relicensing later needs every contributor's consent). |
 | **Binary** | Static Go binary (`CGO_ENABLED=0`), built for linux/amd64 and linux/arm64, plus a Windows/macOS build for your PC. |
 | **Database** | SQLite via `modernc.org/sqlite` (pure Go). Postgres only if/when you host for many users. |
@@ -510,9 +510,9 @@ GET  /api/accounts/{id}/logs    -> recent feature events
 
 **Security basics (even for self-hosting)**
 - **Bind address is configurable.** Default `127.0.0.1` on your PC. On a Pterodactyl panel the egg sets it to `0.0.0.0` and the port to the panel-allocated one (`{{SERVER_PORT}}`).
-- **When bound to anything other than localhost, an admin password is mandatory.** The bot refuses to start the dashboard without one, and on first run generates a random password and prints it once to the console.
+- **Login is a WhatsApp one-time code, not a static password.** The owner enters a phone number; if it's authorised, the bot sends an 8-digit single-use code (5-minute expiry, rate-limited) to that WhatsApp. Before WhatsApp is linked, a one-time **setup token** printed to the console gates the setup wizard, and a console `login-code` command is the lockout recovery. Full spec: `docs/AGENT-MASTER-PROMPT.md`.
 - Panels usually give plain HTTP. Warn in the README that the password travels unencrypted unless the host puts HTTPS/a proxy in front, and consider offering a Cloudflare Tunnel or reverse proxy guide.
-- Hash the admin password (bcrypt/argon2) if it's stored; or read it from an env var.
+- Store only hashes: login codes (in memory), session tokens, and the setup token. Compare in constant time. Never log codes or tokens.
 - Set `HttpOnly`, `SameSite=Strict` cookies and add CSRF protection on state-changing routes.
 - Rate-limit login.
 
@@ -582,7 +582,7 @@ curl -fL -o bin/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/latest/downloa
 
 | Variable | Purpose |
 |---|---|
-| `ADMIN_PASSWORD` | Dashboard password (required) |
+| `SETUP_TOKEN` | Optional fixed setup token (otherwise one is generated and printed on first run) |
 | `AUTO_UPDATE_TOOLS` | `1` = refresh yt-dlp on start |
 | `GOMEMLIMIT` | Set about 80% of the panel's memory limit, e.g. `400MiB` for a 512 MB server |
 | `LOG_LEVEL` | `warn` (default) or `debug` |

@@ -4,6 +4,8 @@ How to use GitHub Copilot to build the whole bot, phase by phase, with prompts y
 
 Honest expectations: Copilot is fast at scaffolding but it **invents API calls** and **forgets constraints** across long sessions. This playbook works around that with small phases, a standing instructions file, compile-and-test gates, and fakes for anything that needs a real phone.
 
+**Want the agent to run the whole build without stopping?** Use `docs/AGENT-MASTER-PROMPT.md` instead of pasting phases one at a time. It covers the autonomy rules, the checkpoint/resume protocol, the fake-WhatsApp test backend, and the **WhatsApp-code dashboard login** (which overrides the password login described below). The phase prompts here remain the detailed reference for each phase.
+
 ---
 
 ## 1. Setup (do once)
@@ -182,9 +184,9 @@ Order: `time` → `qr` → `currency` → `getpp` → `sticker` + `toimg` (ffmpe
 ### Phase 9: Web API
 
 **Prompt**
-> Implement `internal/web` API (details in section 6): session login with a bcrypt/argon2-hashed admin password (auto-generate and print once on first run if none set; refuse to serve the dashboard if bound beyond localhost without a password), `HttpOnly`+`SameSite=Strict` cookie, CSRF token on all mutating routes, login rate limit, SSE endpoints for pairing and live events, JSON endpoints for accounts, settings, commands (from the registry), stats, and logs (a bounded in-memory ring buffer of feature events, no message content). Add handler tests with `httptest`.
+> Implement `internal/web` API (details in section 6): **WhatsApp-code login** exactly as specified in `docs/AGENT-MASTER-PROMPT.md` (number, then 8-digit single-use code sent over WhatsApp; setup token for first run; console `login-code` recovery; generic responses to prevent number enumeration; attempt and request rate limits), server-side hashed sessions in an `HttpOnly`+`SameSite=Strict` cookie, CSRF token on all mutating routes, SSE endpoints for pairing and live events, JSON endpoints for accounts, settings, commands (from the registry), stats, and logs (a bounded in-memory ring buffer of feature events, no message content). Add handler tests with `httptest`.
 
-**Accept:** `curl` flow works: login, get settings, change a setting (bot behaviour changes without restart), CSRF-less write is rejected.
+**Accept:** in fake-WhatsApp mode: request a code for the owner number, read the code from the fake's sent-messages, verify it, get a session, change a setting (bot behaviour changes without restart); a wrong code 5 times invalidates it; a non-authorised number gets the identical generic response and no message; a write without the CSRF token is rejected.
 
 ---
 
@@ -249,10 +251,13 @@ Elevation: 1px border + very subtle shadow; no heavy gradients
 
 ### 6.4 Pages
 
-**1. Login**
-- Single password field, "Sign in", clear error on failure, rate-limit message with a countdown.
+**1. Login (WhatsApp code)**
+- Step 1: phone number field ("We'll send a code to your WhatsApp"). Step 2: 8-digit code field (numeric keypad on mobile, `autocomplete="one-time-code"`), a Resend button with a cooldown timer, a "Use a different number" link.
+- Same generic confirmation whether or not the number is authorised. Clear errors for wrong/expired code; lockout message with a countdown.
+- A small "Locked out? Run `login-code` in the bot console" help link.
 
-**2. Setup wizard (first run only, skippable later)**
+**2. Setup wizard (first run, and whenever the account is logged out)**
+- Reached only via the one-time **setup token** URL printed in the console (WhatsApp isn't linked yet, so no login code can be sent). Without a valid token, the page shows "Open the setup link from the bot console."
 - Step 1: *Welcome / risk note.* Plain-language WhatsApp ban-risk notice and a "I understand" checkbox.
 - Step 2: *Link WhatsApp.* Live QR (SSE, auto-refreshing), or "Link with phone number" (enter number, show the 8-char code). Success state with a checkmark.
 - Step 3: *Pick what to turn on.* Four cards (Antidelete, Antiedit, Antiviewonce, Away) each with a one-line explanation and a switch; **all off by default**; a "Skip, I'll do this later" link.
@@ -289,7 +294,7 @@ Elevation: 1px border + very subtle shadow; no heavy gradients
 
 **8. Account**
 - Connection details, "Reconnect", "Log out of WhatsApp" (confirmation), "Re-pair".
-- Change dashboard password.
+- Authorised numbers (your linked number is always authorised; add or remove others), active sessions with "sign out everywhere".
 - About: version, licence (AGPL-3.0), link to repo, ban-risk and data-storage notes.
 
 ### 6.5 Interaction rules
@@ -305,7 +310,9 @@ Elevation: 1px border + very subtle shadow; no heavy gradients
 
 | Method and path | Purpose | Notes |
 |---|---|---|
-| `POST /login` | Sign in | Rate-limited; sets cookie; returns CSRF token |
+| `POST /auth/request-code` | Ask for a login code | Always the same generic response; sends over WhatsApp only if authorised; rate-limited |
+| `POST /auth/verify` | Submit number + code | Max 5 attempts per code; sets session cookie; returns CSRF token |
+| `POST /auth/setup` | Redeem the console setup token | Only while the account is unlinked; returns a short-lived setup session |
 | `POST /logout` | Sign out | |
 | `GET /status` | Connection, account, uptime, version, tool status | Poll or use SSE |
 | `GET /events` (SSE) | Live status + feature events | Reconnect-safe |
@@ -320,7 +327,8 @@ Elevation: 1px border + very subtle shadow; no heavy gradients
 | `GET /logs` | Recent feature events (ring buffer) | Filterable |
 | `GET /debug-bundle` | Download diagnostic text | Excludes secrets and message content |
 | `POST /account/logout`, `POST /account/reconnect` | Account actions | |
-| `PUT /password` | Change dashboard password | Requires the current password |
+| `GET/PUT /auth/numbers` | List / edit extra authorised numbers | The linked number can't be removed |
+| `GET/DELETE /auth/sessions` | List / revoke sessions | "Sign out everywhere" |
 
 Error shape: `{ "error": { "code": "invalid_value", "message": "…" } }`.
 
@@ -330,7 +338,8 @@ Error shape: `{ "error": { "code": "invalid_value", "message": "…" } }`.
 - [ ] Dark and light themes both look right
 - [ ] Every control reachable by keyboard; focus visible
 - [ ] No request leaves the origin (check the network tab)
-- [ ] First-run flow completed from a fresh install without the terminal (except for seeing the first password)
+- [ ] First-run flow completed from a fresh install using only the browser (except for copying the setup link from the console)
+- [ ] Login with a WhatsApp code works; wrong, expired, and reused codes are rejected; lockout and cooldown messages are clear
 - [ ] Every setting has a one-line explanation; costs are stated plainly
 - [ ] Empty/loading/error states exist on every page
 - [ ] Total JS+CSS under the budget
