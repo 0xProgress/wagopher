@@ -75,9 +75,15 @@ func run(args []string) error {
 		return fmt.Errorf("initialize message cache: %w", err)
 	}
 	defer cacheService.Close()
+	stickerService, err := features.NewStickerService(ctx, cfg.DataDir, manager, logger, features.StickerOptions{})
+	if err != nil {
+		return fmt.Errorf("initialize sticker service: %w", err)
+	}
+	defer stickerService.Close()
 	dispatcher := cmds.NewDispatcher(nil, manager, "/", true, logger)
 	dispatcher.SetSettingsStore(settings, accountID)
 	dispatcher.SetDefaultCountryCode(cfg.DefaultCountryCode)
+	dispatcher.SetMediaQueue(stickerService)
 	privacyHandler, err := features.NewPrivacyHandler(ctx, accountID, settings, settings, manager, logger)
 	if err != nil {
 		return fmt.Errorf("initialize privacy handlers: %w", err)

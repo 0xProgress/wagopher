@@ -85,6 +85,7 @@ func (r *Router) handleMessage(message *events.Message) {
 			FromMe: message.Info.IsFromMe,
 			Chat:   message.Info.Chat,
 			Text:   messageText(message.Message),
+			Event:  message,
 		}); err != nil {
 			r.logger.Warn("command execution failed")
 		}

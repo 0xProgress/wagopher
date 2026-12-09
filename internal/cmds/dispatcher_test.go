@@ -12,6 +12,7 @@ import (
 
 	"github.com/0xProgress/wagopher/internal/store"
 	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 )
 
 type fakeMessenger struct {
@@ -216,4 +217,41 @@ func TestAwayCommandPersistsSettings(t *testing.T) {
 	if len(messenger.sent) != 5 || messenger.sent[0] != "Away replies turned on." || messenger.sent[3] != "Away schedule disabled." {
 		t.Fatalf("unexpected away command replies: %#v", messenger.sent)
 	}
+}
+
+func TestMediaCommandsQueueTheIncomingEvent(t *testing.T) {
+	messenger := &fakeMessenger{}
+	dispatcher := NewDispatcher(DefaultRegistry(), messenger, "/", true, nil)
+	queue := &fakeMediaQueue{}
+	dispatcher.SetMediaQueue(queue)
+	event := &events.Message{}
+	for _, command := range []string{"/sticker", "/toimg"} {
+		if err := dispatcher.Dispatch(context.Background(), IncomingMessage{FromMe: true, Text: command, Event: event}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !reflect.DeepEqual(queue.operations, []string{"sticker", "toimg"}) ||
+		len(queue.events) != 2 || queue.events[0] != event || queue.events[1] != event {
+		t.Fatalf("queued media operations = %#v", queue.operations)
+	}
+	if !reflect.DeepEqual(messenger.sent, []string{"Sticker conversion queued.", "Image conversion queued."}) {
+		t.Fatalf("media command replies = %#v", messenger.sent)
+	}
+}
+
+type fakeMediaQueue struct {
+	operations []string
+	events     []*events.Message
+}
+
+func (q *fakeMediaQueue) QueueSticker(_ context.Context, _ types.JID, event *events.Message) error {
+	q.operations = append(q.operations, "sticker")
+	q.events = append(q.events, event)
+	return nil
+}
+
+func (q *fakeMediaQueue) QueueToImage(_ context.Context, _ types.JID, event *events.Message) error {
+	q.operations = append(q.operations, "toimg")
+	q.events = append(q.events, event)
+	return nil
 }

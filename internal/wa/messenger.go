@@ -185,6 +185,94 @@ func (m *Manager) SendProfilePicture(ctx context.Context, chat, target types.JID
 	return true, nil
 }
 
+// SendStickerFile uploads a generated sticker file kept inside the private temp directory.
+func (m *Manager) SendStickerFile(ctx context.Context, chat types.JID, path string, animated bool) error {
+	const maxStickerBytes = 2 << 20
+	source, response, err := m.uploadGeneratedImage(ctx, chat, path, maxStickerBytes)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	mimetype := "image/webp"
+	height, width := uint32(512), uint32(512)
+	message := &waE2E.Message{StickerMessage: &waE2E.StickerMessage{
+		URL: &response.URL, DirectPath: &response.DirectPath, MediaKey: response.MediaKey,
+		FileEncSHA256: response.FileEncSHA256, FileSHA256: response.FileSHA256,
+		FileLength: &response.FileLength, Mimetype: &mimetype, Height: &height, Width: &width,
+		IsAnimated: &animated,
+	}}
+	if _, err := m.client.SendMessage(ctx, chat, message); err != nil {
+		return fmt.Errorf("send sticker: %w", err)
+	}
+	return nil
+}
+
+// SendImageFile uploads a generated PNG image kept inside the private temp directory.
+func (m *Manager) SendImageFile(ctx context.Context, chat types.JID, path string) error {
+	const maxImageBytes = 5 << 20
+	source, response, err := m.uploadGeneratedImage(ctx, chat, path, maxImageBytes)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	mimetype := "image/png"
+	message := &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+		URL: &response.URL, DirectPath: &response.DirectPath, MediaKey: response.MediaKey,
+		FileEncSHA256: response.FileEncSHA256, FileSHA256: response.FileSHA256,
+		FileLength: &response.FileLength, Mimetype: &mimetype,
+	}}
+	if _, err := m.client.SendMessage(ctx, chat, message); err != nil {
+		return fmt.Errorf("send converted image: %w", err)
+	}
+	return nil
+}
+
+func (m *Manager) uploadGeneratedImage(ctx context.Context, chat types.JID, path string, maxBytes int64) (*os.File, *whatsmeow.UploadResponse, error) {
+	if chat.IsEmpty() || path == "" {
+		return nil, nil, fmt.Errorf("generated image or destination is invalid")
+	}
+	tmpDir, err := filepath.Abs(filepath.Join(m.dataDir, "tmp"))
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve generated image directory: %w", err)
+	}
+	dirInfo, err := os.Lstat(tmpDir)
+	if err != nil || dirInfo.Mode()&os.ModeSymlink != 0 || !dirInfo.IsDir() {
+		return nil, nil, fmt.Errorf("generated image directory is invalid")
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve generated image path: %w", err)
+	}
+	relative, err := filepath.Rel(tmpDir, absolute)
+	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return nil, nil, fmt.Errorf("generated image path is outside the temp directory")
+	}
+	info, err := os.Lstat(absolute)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() ||
+		info.Size() <= 0 || info.Size() > maxBytes {
+		return nil, nil, fmt.Errorf("generated image is invalid or too large")
+	}
+	source, err := os.Open(absolute)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open generated image: %w", err)
+	}
+	upload, err := os.CreateTemp(tmpDir, "generated-upload-*")
+	if err != nil {
+		_ = source.Close()
+		return nil, nil, fmt.Errorf("create generated image upload file: %w", err)
+	}
+	defer func() {
+		_ = upload.Close()
+		_ = os.Remove(upload.Name())
+	}()
+	response, err := m.client.UploadReader(ctx, source, upload, whatsmeow.MediaImage)
+	if err != nil {
+		_ = source.Close()
+		return nil, nil, fmt.Errorf("upload generated image: %w", err)
+	}
+	return source, &response, nil
+}
+
 func isWhatsAppPictureURL(value *url.URL) bool {
 	if value == nil || value.Scheme != "https" || value.User != nil {
 		return false

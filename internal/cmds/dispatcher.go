@@ -10,6 +10,7 @@ import (
 
 	"github.com/0xProgress/wagopher/internal/store"
 	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 )
 
 // Messenger is the small WhatsApp surface required by chat commands.
@@ -28,6 +29,8 @@ type Ctx struct {
 	Settings    store.Store
 	AccountID   string
 	CountryCode string
+	Event       *events.Message
+	MediaQueue  MediaQueue
 }
 
 // Reply sends a short text response to the command's current chat.
@@ -43,6 +46,13 @@ type IncomingMessage struct {
 	FromMe bool
 	Chat   types.JID
 	Text   string
+	Event  *events.Message
+}
+
+// MediaQueue accepts bounded image-conversion jobs without doing heavy work in handlers.
+type MediaQueue interface {
+	QueueSticker(ctx context.Context, chat types.JID, event *events.Message) error
+	QueueToImage(ctx context.Context, chat types.JID, event *events.Message) error
 }
 
 // Dispatcher parses incoming text and runs registered commands.
@@ -55,6 +65,7 @@ type Dispatcher struct {
 	settings    store.Store
 	accountID   string
 	countryCode string
+	mediaQueue  MediaQueue
 }
 
 // NewDispatcher constructs a dispatcher with the supplied command policy.
@@ -87,6 +98,11 @@ func (d *Dispatcher) SetSettingsStore(settings store.Store, accountID string) {
 // SetDefaultCountryCode configures national-number normalization for utility commands.
 func (d *Dispatcher) SetDefaultCountryCode(countryCode string) {
 	d.countryCode = countryCode
+}
+
+// SetMediaQueue configures the asynchronous media conversion worker.
+func (d *Dispatcher) SetMediaQueue(queue MediaQueue) {
+	d.mediaQueue = queue
 }
 
 func (d *Dispatcher) Dispatch(ctx context.Context, incoming IncomingMessage) error {
@@ -123,6 +139,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, incoming IncomingMessage) err
 		Settings:    d.settings,
 		AccountID:   d.accountID,
 		CountryCode: d.countryCode,
+		Event:       incoming.Event,
+		MediaQueue:  d.mediaQueue,
 	}
 	args := fields[1:]
 	if err := runCommand(ctx, command, commandCtx, args, d.logger); err != nil {
