@@ -121,6 +121,48 @@ func TestHandleEventPersistsMetadataWithoutMediaDownload(t *testing.T) {
 	}
 }
 
+func TestViewOnceFlagOnMediaIsCachedUnderViewOncePolicy(t *testing.T) {
+	ctx := context.Background()
+	repository, err := sqlite.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	if err := repository.EnsureDefaults(ctx, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{
+		"antiviewonce": "private", "antiviewonce_mode": "auto", "cache_media": "viewonce_only",
+	} {
+		if err := repository.SetSetting(ctx, "owner", key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	downloader := &fakeDownloader{content: "view-once-media"}
+	service, err := NewService(ctx, t.TempDir(), "owner", repository, repository, downloader, nil, Options{
+		Workers:       1,
+		MaxFileBytes:  128,
+		MaxTotalBytes: 1024,
+		DiskUsage:     func(string) (float64, error) { return 0.1, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+
+	event := testImageEvent("view-once-flag", false)
+	event.Message.GetImageMessage().ViewOnce = proto.Bool(true)
+	service.HandleEvent(event)
+	waitFor(t, func() bool {
+		message, found, err := repository.GetMessage(ctx, "owner", event.Info.Chat.String(), event.Info.ID)
+		return err == nil && found && message.MediaPath != ""
+	})
+	message, found, err := repository.GetMessage(ctx, "owner", event.Info.Chat.String(), event.Info.ID)
+	if err != nil || !found || !message.ViewOnce || message.MediaPath == "" {
+		t.Fatalf("view-once cache row = %#v, found=%t, err=%v", message, found, err)
+	}
+}
+
 func TestHandleEventSkipsMediaWhenDownloadExceedsLimit(t *testing.T) {
 	ctx := context.Background()
 	repository, err := sqlite.Open(ctx, ":memory:")
@@ -337,6 +379,45 @@ func TestTruncateUTF8(t *testing.T) {
 	}
 	if got := truncateUTF8("a🙂b", 5); got != "a🙂" {
 		t.Fatalf("truncateUTF8 split a rune: %q", got)
+	}
+}
+
+func TestIsViewOnceDetectsWrappersAndMediaFlags(t *testing.T) {
+	tests := []struct {
+		name  string
+		event *events.Message
+	}{
+		{
+			name: "wrapper",
+			event: &events.Message{RawMessage: &waE2E.Message{
+				ViewOnceMessage: &waE2E.FutureProofMessage{Message: &waE2E.Message{Conversation: proto.String("hidden")}},
+			}},
+		},
+		{
+			name: "image flag",
+			event: &events.Message{Message: &waE2E.Message{
+				ImageMessage: &waE2E.ImageMessage{ViewOnce: proto.Bool(true)},
+			}},
+		},
+		{
+			name: "video flag",
+			event: &events.Message{Message: &waE2E.Message{
+				VideoMessage: &waE2E.VideoMessage{ViewOnce: proto.Bool(true)},
+			}},
+		},
+		{
+			name: "audio flag",
+			event: &events.Message{Message: &waE2E.Message{
+				AudioMessage: &waE2E.AudioMessage{ViewOnce: proto.Bool(true)},
+			}},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if !IsViewOnce(test.event) {
+				t.Fatal("expected view-once event to be detected")
+			}
+		})
 	}
 }
 

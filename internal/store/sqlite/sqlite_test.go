@@ -40,8 +40,8 @@ func TestSettingsPersistWithDefaultsAndMigrations(t *testing.T) {
 	if err := settings.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 4 {
-		t.Fatalf("schema version = %d, want 4", version)
+	if version != 5 {
+		t.Fatalf("schema version = %d, want 5", version)
 	}
 	if err := settings.Close(); err != nil {
 		t.Fatal(err)
@@ -160,6 +160,41 @@ func TestMessageEditHistoryIsBoundedAndDeletedWithMessage(t *testing.T) {
 	}
 	if versions != 0 {
 		t.Fatalf("edit history remains after message delete: %d versions", versions)
+	}
+}
+
+func TestViewOnceForwardingIsRecordedOnce(t *testing.T) {
+	ctx := context.Background()
+	settings, err := Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer settings.Close()
+	now := time.Now().Unix()
+	message := store.CachedMessage{
+		AccountID: "owner",
+		ChatJID:   "123@s.whatsapp.net",
+		MessageID: "view-once",
+		SenderJID: "123@s.whatsapp.net",
+		Timestamp: now,
+		Kind:      "image",
+		ViewOnce:  true,
+		ExpiresAt: now + 3600,
+	}
+	if _, err := settings.SaveMessage(ctx, message); err != nil {
+		t.Fatal(err)
+	}
+	marked, err := settings.MarkViewOnceForwarded(ctx, message.AccountID, message.ChatJID, message.MessageID)
+	if err != nil || !marked {
+		t.Fatalf("first forwarding mark = %t, %v", marked, err)
+	}
+	marked, err = settings.MarkViewOnceForwarded(ctx, message.AccountID, message.ChatJID, message.MessageID)
+	if err != nil || marked {
+		t.Fatalf("duplicate forwarding mark = %t, %v", marked, err)
+	}
+	loaded, found, err := settings.GetMessage(ctx, message.AccountID, message.ChatJID, message.MessageID)
+	if err != nil || !found || !loaded.Forwarded {
+		t.Fatalf("forwarded cache row = %#v, found=%t, err=%v", loaded, found, err)
 	}
 }
 

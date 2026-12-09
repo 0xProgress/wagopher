@@ -174,6 +174,7 @@ func (s *Service) handleMessage(event *events.Message) error {
 	if message == nil || message.GetProtocolMessage() != nil || message.GetReactionMessage() != nil {
 		return nil
 	}
+	viewOnce := IsViewOnce(event)
 	settings, err := s.settings.AllSettings(s.ctx, s.accountID)
 	if err != nil {
 		return fmt.Errorf("load cache settings: %w", err)
@@ -181,14 +182,14 @@ func (s *Service) handleMessage(event *events.Message) error {
 	chatJID := event.Info.Chat.String()
 	antiDelete := store.InScope(settings, "antidelete", chatJID, event.Info.IsGroup)
 	antiEdit := store.InScope(settings, "antiedit", chatJID, event.Info.IsGroup)
-	viewOnce := event.IsViewOnce && store.InScope(settings, "antiviewonce", chatJID, event.Info.IsGroup)
+	viewOnce = viewOnce && store.InScope(settings, "antiviewonce", chatJID, event.Info.IsGroup)
 	needsCache := antiDelete || antiEdit || viewOnce
 	if !needsCache {
 		return nil
 	}
 	classified := classify(message)
 	mediaAllowed := store.InScope(settings, "cache_media", chatJID, event.Info.IsGroup)
-	if settings["cache_media"] == "viewonce_only" && !event.IsViewOnce {
+	if settings["cache_media"] == "viewonce_only" && !viewOnce {
 		mediaAllowed = false
 	}
 	shouldDownload := classified.media != nil && mediaAllowed && (antiDelete || antiEdit || viewOnce)
@@ -217,7 +218,7 @@ func (s *Service) handleMessage(event *events.Message) error {
 		Timestamp: timestamp,
 		Kind:      classified.kind,
 		Body:      truncateUTF8(classified.body, maxMessageBodyBytes),
-		ViewOnce:  event.IsViewOnce,
+		ViewOnce:  viewOnce,
 		ExpiresAt: now.Add(time.Duration(retentionHours) * time.Hour).Unix(),
 	}
 	evicted, err := s.repository.SaveMessage(s.ctx, row)
@@ -242,6 +243,22 @@ func (s *Service) handleMessage(event *events.Message) error {
 		}
 	}
 	return nil
+}
+
+// IsViewOnce detects the event wrappers and media flags supported by whatsmeow.
+func IsViewOnce(event *events.Message) bool {
+	if event == nil {
+		return false
+	}
+	if event.RawMessage != nil {
+		event = event.UnwrapRaw()
+	}
+	if event.IsViewOnce || event.Message == nil {
+		return event.IsViewOnce
+	}
+	return event.Message.GetImageMessage().GetViewOnce() ||
+		event.Message.GetVideoMessage().GetViewOnce() ||
+		event.Message.GetAudioMessage().GetViewOnce()
 }
 
 func classify(message *waE2E.Message) classifiedMessage {

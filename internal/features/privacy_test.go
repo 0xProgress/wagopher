@@ -102,6 +102,130 @@ func TestPrivacyHandlerComparesEditsAndUpdatesCache(t *testing.T) {
 	}
 }
 
+func TestPrivacyHandlerAutoForwardsViewOnceAfterCacheCompletesOnce(t *testing.T) {
+	ctx := context.Background()
+	repository := newPrivacyStore(t)
+	for key, value := range map[string]string{
+		"antiviewonce": "private", "antiviewonce_mode": "auto", "cache_media": "private",
+	} {
+		if err := repository.SetSetting(ctx, "owner", key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	message := cachedPrivacyMessage("view-once-auto", "")
+	message.Kind = "image"
+	message.ViewOnce = true
+	if _, err := repository.SaveMessage(ctx, message); err != nil {
+		t.Fatal(err)
+	}
+	messenger := &fakePrivacyMessenger{}
+	handler, err := NewPrivacyHandler(ctx, "owner", repository, repository, messenger, quietLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handler.Close()
+
+	event := viewOnceEvent(message)
+	handler.HandleEvent(event)
+	time.Sleep(30 * time.Millisecond)
+	if err := repository.SetMediaPath(ctx, message.AccountID, message.ChatJID, message.MessageID, "/managed/media/view-once", "image/jpeg"); err != nil {
+		t.Fatal(err)
+	}
+	waitPrivacy(t, func() bool {
+		_, media := messenger.snapshot()
+		return len(media) == 1
+	})
+	handler.HandleEvent(event)
+	time.Sleep(30 * time.Millisecond)
+	texts, media := messenger.snapshot()
+	if len(media) != 1 || len(texts) != 1 {
+		t.Fatalf("view-once message forwarded more than once: texts=%d media=%d", len(texts), len(media))
+	}
+	updated, found, err := repository.GetMessage(ctx, message.AccountID, message.ChatJID, message.MessageID)
+	if err != nil || !found || !updated.Forwarded {
+		t.Fatalf("forwarded view-once state = %#v, found=%t, err=%v", updated, found, err)
+	}
+}
+
+func TestPrivacyHandlerForwardsViewOnceOnMatchingOwnerReaction(t *testing.T) {
+	ctx := context.Background()
+	repository := newPrivacyStore(t)
+	for key, value := range map[string]string{
+		"antiviewonce": "private", "antiviewonce_mode": "react", "cache_media": "private",
+	} {
+		if err := repository.SetSetting(ctx, "owner", key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	message := cachedPrivacyMessage("view-once-react", "")
+	message.Kind = "audio"
+	message.ViewOnce = true
+	message.MediaPath = "/managed/media/view-once"
+	message.MediaMIME = "audio/ogg"
+	if _, err := repository.SaveMessage(ctx, message); err != nil {
+		t.Fatal(err)
+	}
+	messenger := &fakePrivacyMessenger{}
+	handler, err := NewPrivacyHandler(ctx, "owner", repository, repository, messenger, quietLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handler.Close()
+
+	handler.HandleEvent(reactionEvent(message, false, "👀"))
+	time.Sleep(20 * time.Millisecond)
+	_, media := messenger.snapshot()
+	if len(media) != 0 {
+		t.Fatal("reaction from another user triggered forwarding")
+	}
+	handler.HandleEvent(reactionEvent(message, true, "👍"))
+	time.Sleep(20 * time.Millisecond)
+	_, media = messenger.snapshot()
+	if len(media) != 0 {
+		t.Fatal("non-trigger reaction forwarded media")
+	}
+	handler.HandleEvent(reactionEvent(message, true, "👀"))
+	waitPrivacy(t, func() bool {
+		_, sent := messenger.snapshot()
+		return len(sent) == 1
+	})
+	handler.HandleEvent(reactionEvent(message, true, "👀"))
+	time.Sleep(20 * time.Millisecond)
+	texts, media := messenger.snapshot()
+	if len(media) != 1 || len(texts) != 1 {
+		t.Fatalf("duplicate reaction forwarded more than once: texts=%d media=%d", len(texts), len(media))
+	}
+}
+
+func TestPrivacyHandlerNotifiesWhenViewOnceCacheHasExpired(t *testing.T) {
+	ctx := context.Background()
+	repository := newPrivacyStore(t)
+	for key, value := range map[string]string{
+		"antiviewonce": "private", "antiviewonce_mode": "react", "cache_media": "private",
+	} {
+		if err := repository.SetSetting(ctx, "owner", key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	message := cachedPrivacyMessage("expired-view-once", "")
+	messenger := &fakePrivacyMessenger{}
+	handler, err := NewPrivacyHandler(ctx, "owner", repository, repository, messenger, quietLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handler.Close()
+
+	handler.HandleEvent(reactionEvent(message, true, "👀"))
+	waitPrivacy(t, func() bool {
+		texts, _ := messenger.snapshot()
+		return len(texts) == 1
+	})
+	texts, _ := messenger.snapshot()
+	if !strings.Contains(texts[0], "no longer cached") {
+		t.Fatalf("cache-miss notice = %q", texts[0])
+	}
+}
+
 func newPrivacyStore(t *testing.T) *sqlite.Store {
 	t.Helper()
 	repository, err := sqlite.Open(context.Background(), ":memory:")
@@ -117,6 +241,37 @@ func newPrivacyStore(t *testing.T) *sqlite.Store {
 		t.Fatal(err)
 	}
 	return repository
+}
+
+func viewOnceEvent(message store.CachedMessage) *events.Message {
+	return &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{Chat: mustJID(message.ChatJID), Sender: mustJID(message.SenderJID)},
+			ID:            types.MessageID(message.MessageID),
+		},
+		Message:    &waE2E.Message{ImageMessage: &waE2E.ImageMessage{ViewOnce: proto.Bool(true)}},
+		IsViewOnce: true,
+	}
+}
+
+func reactionEvent(message store.CachedMessage, fromMe bool, emoji string) *events.Message {
+	targetID := message.MessageID
+	return &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{
+				Chat: mustJID(message.ChatJID), Sender: mustJID(message.SenderJID), IsFromMe: fromMe,
+			},
+		},
+		Message: &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{
+			Key:  &waCommon.MessageKey{ID: &targetID},
+			Text: proto.String(emoji),
+		}},
+	}
+}
+
+func mustJID(value string) types.JID {
+	jid, _ := types.ParseJID(value)
+	return jid
 }
 
 func cachedPrivacyMessage(id, body string) store.CachedMessage {

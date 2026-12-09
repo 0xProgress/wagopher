@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/0xProgress/wagopher/internal/cache"
 	"github.com/0xProgress/wagopher/internal/store"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -22,7 +23,8 @@ import (
 const (
 	privacyQueueSize = 32
 	privacySendLimit = 4096
-	privacyTimeout   = 30 * time.Second
+	privacyTimeout   = 3 * time.Minute
+	viewOncePoll     = 100 * time.Millisecond
 )
 
 // PrivacyMessenger is the WhatsApp surface required by privacy handlers.
@@ -49,6 +51,7 @@ type privacyJob struct {
 	kind    string
 	message store.CachedMessage
 	newBody string
+	chat    types.JID
 }
 
 // NewPrivacyHandler creates a bounded asynchronous handler for delete and edit notifications.
@@ -94,12 +97,26 @@ func (h *PrivacyHandler) HandleEvent(event *events.Message) {
 	if event.Message == nil || event.Info.Chat.IsEmpty() {
 		return
 	}
+	viewOnce := cache.IsViewOnce(event)
+	reaction := event.Message.GetReactionMessage()
+	protocol := event.Message.GetProtocolMessage()
+	if !viewOnce && reaction == nil && protocol == nil && !event.IsEdit && event.Info.Edit != types.EditAttributeMessageEdit {
+		return
+	}
 	settings, err := h.settings.AllSettings(h.ctx, h.accountID)
 	if err != nil {
 		h.logger.Debug("privacy settings unavailable")
 		return
 	}
-	if protocol := event.Message.GetProtocolMessage(); protocol != nil {
+	if viewOnce {
+		h.handleViewOnce(event, settings)
+		return
+	}
+	if reaction != nil {
+		h.handleReaction(event, reaction, settings)
+		return
+	}
+	if protocol != nil {
 		switch protocol.GetType() {
 		case waE2E.ProtocolMessage_REVOKE:
 			h.handleRevoke(event, protocol.GetKey(), settings)
@@ -163,6 +180,81 @@ func (h *PrivacyHandler) handleEdit(event *events.Message, messageID string, edi
 	}
 }
 
+func (h *PrivacyHandler) handleViewOnce(event *events.Message, settings map[string]string) {
+	chatJID := event.Info.Chat.String()
+	if !store.InScope(settings, "antiviewonce", chatJID, event.Info.IsGroup) || settings["antiviewonce_mode"] != "auto" {
+		return
+	}
+	if !store.InScope(settings, "cache_media", chatJID, event.Info.IsGroup) {
+		h.enqueueViewOnceNotice("viewonce-disabled", event.Info.Chat)
+		return
+	}
+	message, found, err := h.repository.GetMessage(h.ctx, h.accountID, chatJID, string(event.Info.ID))
+	if err != nil {
+		h.logger.Debug("view-once cache lookup failed")
+		return
+	}
+	if !found || !message.ViewOnce {
+		h.logger.Debug("view-once message is not cached")
+		return
+	}
+	if message.Forwarded {
+		return
+	}
+	select {
+	case h.jobs <- privacyJob{kind: "viewonce", message: message}:
+	default:
+		h.logger.Debug("privacy work queue full")
+	}
+}
+
+func (h *PrivacyHandler) handleReaction(event *events.Message, reaction *waE2E.ReactionMessage, settings map[string]string) {
+	if !event.Info.IsFromMe || reaction.GetText() == "" || reaction.GetText() != settings["vo_react_emoji"] {
+		return
+	}
+	chatJID := event.Info.Chat.String()
+	if !store.InScope(settings, "antiviewonce", chatJID, event.Info.IsGroup) || settings["antiviewonce_mode"] != "react" {
+		return
+	}
+	if !store.InScope(settings, "cache_media", chatJID, event.Info.IsGroup) {
+		h.enqueueViewOnceNotice("viewonce-disabled", event.Info.Chat)
+		return
+	}
+	targetID := reaction.GetKey().GetID()
+	if targetID == "" {
+		return
+	}
+	message, found, err := h.repository.GetMessage(h.ctx, h.accountID, chatJID, targetID)
+	if err != nil {
+		h.logger.Debug("view-once reaction lookup failed")
+		return
+	}
+	if !found || !message.ViewOnce {
+		select {
+		case h.jobs <- privacyJob{kind: "viewonce-missing", chat: event.Info.Chat}:
+		default:
+			h.logger.Debug("privacy work queue full")
+		}
+		return
+	}
+	if message.Forwarded {
+		return
+	}
+	select {
+	case h.jobs <- privacyJob{kind: "viewonce", message: message}:
+	default:
+		h.logger.Debug("privacy work queue full")
+	}
+}
+
+func (h *PrivacyHandler) enqueueViewOnceNotice(kind string, chat types.JID) {
+	select {
+	case h.jobs <- privacyJob{kind: kind, chat: chat}:
+	default:
+		h.logger.Debug("privacy work queue full")
+	}
+}
+
 func (h *PrivacyHandler) runWorker() {
 	defer h.worker.Done()
 	for {
@@ -187,6 +279,16 @@ func (h *PrivacyHandler) process(job privacyJob) {
 		h.forwardDeleted(ctx, owner, job.message)
 	case "edit":
 		h.notifyEdit(ctx, owner, job.message, job.newBody)
+	case "viewonce":
+		h.forwardViewOnce(ctx, owner, job.message)
+	case "viewonce-missing":
+		if err := h.messenger.SendText(ctx, owner, "That view-once message is no longer cached."); err != nil {
+			h.logger.Debug("view-once expiry notification failed")
+		}
+	case "viewonce-disabled":
+		if err := h.messenger.SendText(ctx, owner, "View-once media caching is not enabled for that chat."); err != nil {
+			h.logger.Debug("view-once settings notification failed")
+		}
 	}
 }
 
@@ -235,6 +337,56 @@ func (h *PrivacyHandler) notifyEdit(ctx context.Context, owner types.JID, old st
 	}
 	if err := h.messenger.SendText(ctx, owner, text); err != nil {
 		h.logger.Debug("edit notification send failed")
+	}
+}
+
+func (h *PrivacyHandler) forwardViewOnce(ctx context.Context, owner types.JID, message store.CachedMessage) {
+	ticker := time.NewTicker(viewOncePoll)
+	defer ticker.Stop()
+	for {
+		current, found, err := h.repository.GetMessage(ctx, message.AccountID, message.ChatJID, message.MessageID)
+		if err != nil {
+			h.logger.Debug("view-once media lookup failed")
+			return
+		}
+		if !found || !current.ViewOnce {
+			h.notifyViewOnceUnavailable(ctx, owner)
+			return
+		}
+		if current.Forwarded {
+			return
+		}
+		if current.MediaPath != "" {
+			message = current
+			break
+		}
+		select {
+		case <-ctx.Done():
+			h.notifyViewOnceUnavailable(ctx, owner)
+			return
+		case <-ticker.C:
+		}
+	}
+	sentAt := time.Unix(message.Timestamp, 0).UTC().Format("2006-01-02 15:04 UTC")
+	header := fmt.Sprintf("👁️ View-once message\nFrom: %s\nChat: %s\nSent: %s",
+		message.SenderJID, message.ChatJID, sentAt)
+	if err := h.messenger.SendText(ctx, owner, header); err != nil {
+		h.logger.Debug("view-once notification send failed")
+		return
+	}
+	if err := h.messenger.SendCachedMedia(ctx, owner, message); err != nil {
+		h.logger.Debug("view-once media forwarding failed")
+		return
+	}
+	marked, err := h.repository.MarkViewOnceForwarded(ctx, message.AccountID, message.ChatJID, message.MessageID)
+	if err != nil || !marked {
+		h.logger.Debug("view-once forwarding state update failed")
+	}
+}
+
+func (h *PrivacyHandler) notifyViewOnceUnavailable(ctx context.Context, owner types.JID) {
+	if err := h.messenger.SendText(ctx, owner, "That view-once media could not be retrieved from the cache."); err != nil {
+		h.logger.Debug("view-once cache miss notification failed")
 	}
 }
 

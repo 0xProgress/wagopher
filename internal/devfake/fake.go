@@ -70,6 +70,14 @@ type injectMediaRequest struct {
 	ViewOnce bool   `json:"view_once"`
 }
 
+type injectReactionRequest struct {
+	Chat     string `json:"chat"`
+	Sender   string `json:"sender"`
+	TargetID string `json:"target_id"`
+	Text     string `json:"text"`
+	FromMe   bool   `json:"from_me"`
+}
+
 // Backend simulates pairing, message delivery, and event injection for development.
 type Backend struct {
 	mu       sync.RWMutex
@@ -139,6 +147,7 @@ func (b *Backend) Handler() http.Handler {
 	mux.HandleFunc("POST /dev/events/media", b.injectMedia)
 	mux.HandleFunc("POST /dev/events/revoke", b.injectRevoke)
 	mux.HandleFunc("POST /dev/events/edit", b.injectEdit)
+	mux.HandleFunc("POST /dev/events/reaction", b.injectReaction)
 	mux.HandleFunc("GET /dev/messages", b.messages)
 	return mux
 }
@@ -379,6 +388,30 @@ func (b *Backend) injectMedia(w http.ResponseWriter, r *http.Request) {
 		},
 		Message:    message,
 		IsViewOnce: request.ViewOnce,
+	})
+}
+
+func (b *Backend) injectReaction(w http.ResponseWriter, r *http.Request) {
+	var request injectReactionRequest
+	if err := decodeRequest(w, r, &request); err != nil || request.TargetID == "" || len(request.TargetID) > 256 || len(request.Text) > 32 {
+		http.Error(w, "invalid event", http.StatusBadRequest)
+		return
+	}
+	chat, sender, ok := b.parseSource(w, request.Chat, request.Sender, request.FromMe)
+	if !ok {
+		return
+	}
+	targetID := request.TargetID
+	b.injectEvent(w, &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{
+				Chat: chat, Sender: sender, IsGroup: chat.Server == "g.us", IsFromMe: request.FromMe,
+			},
+			ID: b.newMessageID(),
+		},
+		Message: &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{
+			Key: &waCommon.MessageKey{ID: &targetID}, Text: proto.String(request.Text),
+		}},
 	})
 }
 

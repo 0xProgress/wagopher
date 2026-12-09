@@ -50,7 +50,7 @@ func (s *Store) SaveMessage(ctx context.Context, message store.CachedMessage) ([
 	}
 	evicted := make([]store.CachedMessage, 0)
 	if overflow := count - maxCachedMessages; overflow > 0 {
-		rows, err := tx.QueryContext(ctx, `SELECT account_id, chat_jid, msg_id, sender_jid, from_me, ts, kind, body, media_path, media_mime, view_once, expires_at
+		rows, err := tx.QueryContext(ctx, `SELECT account_id, chat_jid, msg_id, sender_jid, from_me, ts, kind, body, media_path, media_mime, view_once, view_once_forwarded, expires_at
 			FROM messages WHERE account_id = ? ORDER BY ts ASC, msg_id ASC LIMIT ?`, message.AccountID, overflow)
 		if err != nil {
 			_ = tx.Rollback()
@@ -95,7 +95,7 @@ func (s *Store) SaveMessage(ctx context.Context, message store.CachedMessage) ([
 // GetMessage retrieves one cached message by its WhatsApp identity.
 func (s *Store) GetMessage(ctx context.Context, accountID, chatJID, messageID string) (store.CachedMessage, bool, error) {
 	var message store.CachedMessage
-	err := scanCachedMessage(s.db.QueryRowContext(ctx, `SELECT account_id, chat_jid, msg_id, sender_jid, from_me, ts, kind, body, media_path, media_mime, view_once, expires_at
+	err := scanCachedMessage(s.db.QueryRowContext(ctx, `SELECT account_id, chat_jid, msg_id, sender_jid, from_me, ts, kind, body, media_path, media_mime, view_once, view_once_forwarded, expires_at
 		FROM messages WHERE account_id = ? AND chat_jid = ? AND msg_id = ?`, accountID, chatJID, messageID), &message)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.CachedMessage{}, false, nil
@@ -164,6 +164,21 @@ func (s *Store) SaveMessageEdit(ctx context.Context, accountID, chatJID, message
 	return nil
 }
 
+// MarkViewOnceForwarded atomically records successful one-time forwarding.
+func (s *Store) MarkViewOnceForwarded(ctx context.Context, accountID, chatJID, messageID string) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `UPDATE messages SET view_once_forwarded = 1
+		WHERE account_id = ? AND chat_jid = ? AND msg_id = ? AND view_once = 1 AND view_once_forwarded = 0`,
+		accountID, chatJID, messageID)
+	if err != nil {
+		return false, fmt.Errorf("mark view-once message forwarded: %w", err)
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("check view-once forwarding state: %w", err)
+	}
+	return updated > 0, nil
+}
+
 // ClearMediaPath removes a stale media-file reference without deleting message text.
 func (s *Store) ClearMediaPath(ctx context.Context, accountID, chatJID, messageID string) error {
 	return s.SetMediaPath(ctx, accountID, chatJID, messageID, "", "")
@@ -175,7 +190,7 @@ func (s *Store) DeleteExpiredMessages(ctx context.Context, now int64) ([]store.C
 	if err != nil {
 		return nil, fmt.Errorf("begin expired message cleanup: %w", err)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT account_id, chat_jid, msg_id, sender_jid, from_me, ts, kind, body, media_path, media_mime, view_once, expires_at
+	rows, err := tx.QueryContext(ctx, `SELECT account_id, chat_jid, msg_id, sender_jid, from_me, ts, kind, body, media_path, media_mime, view_once, view_once_forwarded, expires_at
 		FROM messages WHERE expires_at <= ?`, now)
 	if err != nil {
 		_ = tx.Rollback()
@@ -219,7 +234,7 @@ func (s *Store) DeleteExpiredMessages(ctx context.Context, now int64) ([]store.C
 
 // ListMessages returns the bounded cache rows for one account.
 func (s *Store) ListMessages(ctx context.Context, accountID string) ([]store.CachedMessage, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT account_id, chat_jid, msg_id, sender_jid, from_me, ts, kind, body, media_path, media_mime, view_once, expires_at
+	rows, err := s.db.QueryContext(ctx, `SELECT account_id, chat_jid, msg_id, sender_jid, from_me, ts, kind, body, media_path, media_mime, view_once, view_once_forwarded, expires_at
 		FROM messages WHERE account_id = ? ORDER BY ts ASC, msg_id ASC LIMIT ?`, accountID, maxCachedMessages)
 	if err != nil {
 		return nil, fmt.Errorf("list cached messages: %w", err)
@@ -261,14 +276,15 @@ func (s *Store) DeleteMessage(ctx context.Context, accountID, chatJID, messageID
 }
 
 func scanCachedMessage(row interface{ Scan(...any) error }, message *store.CachedMessage) error {
-	var fromMe, viewOnce int
+	var fromMe, viewOnce, forwarded int
 	err := row.Scan(
 		&message.AccountID, &message.ChatJID, &message.MessageID, &message.SenderJID,
 		&fromMe, &message.Timestamp, &message.Kind, &message.Body, &message.MediaPath,
-		&message.MediaMIME, &viewOnce, &message.ExpiresAt,
+		&message.MediaMIME, &viewOnce, &forwarded, &message.ExpiresAt,
 	)
 	message.FromMe = fromMe != 0
 	message.ViewOnce = viewOnce != 0
+	message.Forwarded = forwarded != 0
 	return err
 }
 

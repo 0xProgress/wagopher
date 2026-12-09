@@ -7,14 +7,20 @@ package devfake
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/0xProgress/wagopher/internal/cache"
+	"github.com/0xProgress/wagopher/internal/features"
 	"github.com/0xProgress/wagopher/internal/store"
+	"github.com/0xProgress/wagopher/internal/store/sqlite"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -78,9 +84,10 @@ func TestDevAPIInjectsMediaRevokesAndEdits(t *testing.T) {
 		path string
 		body string
 	}{
-		{"/dev/events/media", `{"chat":"` + chat + `","id":"media-1","kind":"image"}`},
+		{"/dev/events/media", `{"chat":"` + chat + `","id":"media-1","kind":"image","view_once":true}`},
 		{"/dev/events/revoke", `{"chat":"` + chat + `","target_id":"media-1"}`},
 		{"/dev/events/edit", `{"chat":"` + chat + `","id":"media-1","text":"edited"}`},
+		{"/dev/events/reaction", `{"chat":"` + chat + `","target_id":"media-1","text":"👀","from_me":true}`},
 	} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, injection.path, strings.NewReader(injection.body)))
@@ -88,7 +95,7 @@ func TestDevAPIInjectsMediaRevokesAndEdits(t *testing.T) {
 			t.Fatalf("%s returned %d: %s", injection.path, response.Code, response.Body.String())
 		}
 	}
-	if len(received) != 3 || received[0].Message.GetImageMessage() == nil || received[0].Info.ID != "media-1" {
+	if len(received) != 4 || received[0].Message.GetImageMessage() == nil || received[0].Info.ID != "media-1" || !received[0].IsViewOnce {
 		t.Fatalf("unexpected media event: %#v", received)
 	}
 	if received[1].Message.GetProtocolMessage().GetType() != waE2E.ProtocolMessage_REVOKE {
@@ -96,6 +103,9 @@ func TestDevAPIInjectsMediaRevokesAndEdits(t *testing.T) {
 	}
 	if received[2].Info.Edit != types.EditAttributeMessageEdit || !received[2].IsEdit {
 		t.Fatalf("unexpected edit event: %#v", received[2])
+	}
+	if received[3].Message.GetReactionMessage().GetText() != "👀" || !received[3].Info.IsFromMe {
+		t.Fatalf("unexpected reaction event: %#v", received[3])
 	}
 }
 
@@ -119,6 +129,72 @@ func TestSendCachedMediaRecordsTypeWithoutLocalPath(t *testing.T) {
 	}
 }
 
+func TestDevAPIViewOnceAutoEndToEnd(t *testing.T) {
+	ctx := context.Background()
+	settings, err := sqlite.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer settings.Close()
+	if err := settings.EnsureDefaults(ctx, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{
+		"antiviewonce": "private", "antiviewonce_mode": "auto", "cache_media": "viewonce_only",
+	} {
+		if err := settings.SetSetting(ctx, "owner", key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backend := New(nil)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cacheService, err := cache.NewService(ctx, t.TempDir(), "owner", settings, settings, backend, logger, cache.Options{
+		DiskUsage: func(string) (float64, error) { return 0.1, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cacheService.Close()
+	privacy, err := features.NewPrivacyHandler(ctx, "owner", settings, settings, backend, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer privacy.Close()
+	backend.AddEventHandler(func(event any) {
+		if message, ok := event.(*events.Message); ok {
+			cacheService.HandleEvent(message)
+			privacy.HandleEvent(message)
+		}
+	})
+	handler := backend.Handler()
+	serveJSON(t, handler, http.MethodPost, "/dev/link", `{}`)
+	serveJSON(t, handler, http.MethodPost, "/dev/events/media", `{"chat":"15550000001@s.whatsapp.net","id":"auto-view-once","kind":"image","view_once":true}`)
+	waitFakeOutbox(t, backend, 1)
+
+	outbox := fakeOutbox(backend)
+	if len(outbox) != 2 || outbox[0].Text == "" || outbox[1].MediaKind != "image" {
+		t.Fatalf("unexpected auto-mode outbox: %#v", outbox)
+	}
+	if err := settings.SetSetting(ctx, "owner", "antiviewonce_mode", "react"); err != nil {
+		t.Fatal(err)
+	}
+	serveJSON(t, handler, http.MethodPost, "/dev/events/media", `{"chat":"15550000001@s.whatsapp.net","id":"react-view-once","kind":"audio","view_once":true}`)
+	serveJSON(t, handler, http.MethodPost, "/dev/events/reaction", `{"chat":"15550000001@s.whatsapp.net","target_id":"react-view-once","text":"👀","from_me":true}`)
+	waitFakeOutbox(t, backend, 2)
+	serveJSON(t, handler, http.MethodPost, "/dev/events/reaction", `{"chat":"15550000001@s.whatsapp.net","target_id":"react-view-once","text":"👀","from_me":true}`)
+	time.Sleep(50 * time.Millisecond)
+	outbox = fakeOutbox(backend)
+	mediaCount := 0
+	for _, message := range outbox {
+		if message.MediaKind != "" {
+			mediaCount++
+		}
+	}
+	if mediaCount != 2 {
+		t.Fatalf("duplicate reaction forwarded view-once media: %#v", outbox)
+	}
+}
+
 func TestDevAPIRejectsMalformedAndOversizedEvents(t *testing.T) {
 	backend := New(nil)
 	backend.linked = true
@@ -134,6 +210,39 @@ func TestDevAPIRejectsMalformedAndOversizedEvents(t *testing.T) {
 			t.Errorf("body length %d returned status %d, want bad request", len(body), response.Code)
 		}
 	}
+}
+
+func serveJSON(t *testing.T, handler http.Handler, method, path, body string) {
+	t.Helper()
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(method, path, strings.NewReader(body)))
+	if response.Code < 200 || response.Code >= 300 {
+		t.Fatalf("%s %s returned %d: %s", method, path, response.Code, response.Body.String())
+	}
+}
+
+func waitFakeOutbox(t *testing.T, backend *Backend, mediaCount int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		count := 0
+		for _, message := range fakeOutbox(backend) {
+			if message.MediaKind != "" {
+				count++
+			}
+		}
+		if count >= mediaCount {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("fake media forwarding timed out")
+}
+
+func fakeOutbox(backend *Backend) []SentMessage {
+	backend.mu.RLock()
+	defer backend.mu.RUnlock()
+	return append([]SentMessage(nil), backend.outbox...)
 }
 
 func TestOutboxIsBounded(t *testing.T) {

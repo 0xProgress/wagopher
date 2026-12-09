@@ -17,6 +17,7 @@ type CachedMessage struct {
 	MediaPath string
 	MediaMIME string
 	ViewOnce  bool
+	Forwarded bool
 	ExpiresAt int64
 }
 
@@ -26,6 +27,7 @@ type MessageStore interface {
 	GetMessage(ctx context.Context, accountID, chatJID, messageID string) (CachedMessage, bool, error)
 	SetMediaPath(ctx context.Context, accountID, chatJID, messageID, path, mime string) error
 	SaveMessageEdit(ctx context.Context, accountID, chatJID, messageID, body string, editedAt int64) error
+	MarkViewOnceForwarded(ctx context.Context, accountID, chatJID, messageID string) (bool, error)
 	ClearMediaPath(ctx context.Context, accountID, chatJID, messageID string) error
 	DeleteExpiredMessages(ctx context.Context, now int64) ([]CachedMessage, error)
 	ListMessages(ctx context.Context, accountID string) ([]CachedMessage, error)
