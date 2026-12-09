@@ -86,10 +86,70 @@ func TestCurrencyServiceCachesRatesAndRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestNormalizePhoneNumber(t *testing.T) {
+	tests := []struct {
+		input       string
+		countryCode string
+		want        string
+		wantErr     bool
+	}{
+		{"+234 807 123 4567", "234", "2348071234567", false},
+		{"0807-123-4567", "234", "2348071234567", false},
+		{"2348071234567", "234", "2348071234567", false},
+		{"00 44 20 1234 5678", "234", "442012345678", false},
+		{"08071234567", "", "", true},
+		{"123", "234", "", true},
+		{strings.Repeat("1", 16), "234", "", true},
+	}
+	for _, test := range tests {
+		got, err := normalizePhoneNumber(test.input, test.countryCode)
+		if (err != nil) != test.wantErr || got != test.want {
+			t.Errorf("normalizePhoneNumber(%q, %q) = %q, %v; want %q, error=%t", test.input, test.countryCode, got, err, test.want, test.wantErr)
+		}
+	}
+}
+
+func TestGetPPCommandUsesCurrentChatAndNormalizedNumber(t *testing.T) {
+	chat := types.NewJID("123-456", types.GroupServer)
+	messenger := &fakeProfilePictureMessenger{found: true}
+	commandCtx := &Ctx{
+		Context: context.Background(), Messenger: messenger, Chat: chat, CountryCode: "234",
+	}
+	if err := runGetPP(context.Background(), commandCtx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(messenger.targets) != 1 || messenger.targets[0] != chat {
+		t.Fatalf("no-argument target = %#v, want current chat %s", messenger.targets, chat)
+	}
+	if err := runGetPP(context.Background(), commandCtx, []string{"0807-123-4567"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := messenger.targets[1].String(); got != "2348071234567@s.whatsapp.net" {
+		t.Fatalf("normalized target JID = %q", got)
+	}
+	if err := runGetPP(context.Background(), commandCtx, []string{"123"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(messenger.targets) != 2 || messenger.sent[len(messenger.sent)-1] != "Enter a valid phone number in international format." {
+		t.Fatalf("invalid number handling = targets %#v replies %#v", messenger.targets, messenger.sent)
+	}
+}
+
 type fakeImageMessenger struct {
 	sent      []string
 	images    [][]byte
 	mimeTypes []string
+}
+
+type fakeProfilePictureMessenger struct {
+	fakeImageMessenger
+	targets []types.JID
+	found   bool
+}
+
+func (m *fakeProfilePictureMessenger) SendProfilePicture(_ context.Context, _, target types.JID) (bool, error) {
+	m.targets = append(m.targets, target)
+	return m.found, nil
 }
 
 func (m *fakeImageMessenger) SendText(_ context.Context, _ types.JID, text string) error {

@@ -6,9 +6,12 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/0xProgress/wagopher/internal/store"
 	"go.mau.fi/whatsmeow"
@@ -58,6 +61,21 @@ func (m *Manager) SendImage(ctx context.Context, chat types.JID, data []byte, mi
 	if _, err := source.Seek(0, io.SeekStart); err != nil {
 		return fmt.Errorf("rewind image temp file: %w", err)
 	}
+	return m.sendImageFile(ctx, chat, source, mimetype, caption)
+}
+
+func (m *Manager) sendImageFile(ctx context.Context, chat types.JID, source io.ReadWriteSeeker, mimetype, caption string) error {
+	tmpDir := filepath.Join(m.dataDir, "tmp")
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		return fmt.Errorf("create image upload temp directory: %w", err)
+	}
+	tmpInfo, err := os.Lstat(tmpDir)
+	if err != nil || tmpInfo.Mode()&os.ModeSymlink != 0 || !tmpInfo.IsDir() {
+		return fmt.Errorf("image upload temp directory is invalid")
+	}
+	if err := os.Chmod(tmpDir, 0o700); err != nil {
+		return fmt.Errorf("secure image upload temp directory: %w", err)
+	}
 	upload, err := os.CreateTemp(tmpDir, "image-upload-*")
 	if err != nil {
 		return fmt.Errorf("create image upload temp file: %w", err)
@@ -82,6 +100,100 @@ func (m *Manager) SendImage(ctx context.Context, chat types.JID, data []byte, mi
 		return fmt.Errorf("send image: %w", err)
 	}
 	return nil
+}
+
+// SendProfilePicture retrieves and sends one contact or chat picture with a strict size cap.
+func (m *Manager) SendProfilePicture(ctx context.Context, chat, target types.JID) (bool, error) {
+	const maxProfilePictureBytes = 5 << 20
+	if chat.IsEmpty() || target.IsEmpty() {
+		return false, fmt.Errorf("profile-picture destination is invalid")
+	}
+	info, err := m.client.GetProfilePictureInfo(ctx, target, nil)
+	if err != nil {
+		return false, fmt.Errorf("get profile-picture URL: %w", err)
+	}
+	if info == nil || info.URL == "" {
+		return false, nil
+	}
+	pictureURL, err := url.Parse(info.URL)
+	if err != nil || !isWhatsAppPictureURL(pictureURL) {
+		return false, fmt.Errorf("profile-picture URL is invalid")
+	}
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(request *http.Request, _ []*http.Request) error {
+			if !isWhatsAppPictureURL(request.URL) {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, pictureURL.String(), nil)
+	if err != nil {
+		return false, fmt.Errorf("create profile-picture request: %w", err)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return false, fmt.Errorf("download profile picture: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusForbidden || response.StatusCode == http.StatusUnauthorized {
+		return false, nil
+	}
+	if response.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("profile-picture download returned status %d", response.StatusCode)
+	}
+	if response.ContentLength > maxProfilePictureBytes {
+		return false, fmt.Errorf("profile picture exceeds size limit")
+	}
+	mimetype := strings.ToLower(strings.TrimSpace(strings.Split(response.Header.Get("Content-Type"), ";")[0]))
+	if mimetype != "image/jpeg" && mimetype != "image/png" && mimetype != "image/webp" {
+		return false, fmt.Errorf("profile picture has an unsupported media type")
+	}
+	tmpDir := filepath.Join(m.dataDir, "tmp")
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		return false, fmt.Errorf("create profile-picture temp directory: %w", err)
+	}
+	tmpInfo, err := os.Lstat(tmpDir)
+	if err != nil || tmpInfo.Mode()&os.ModeSymlink != 0 || !tmpInfo.IsDir() {
+		return false, fmt.Errorf("profile-picture temp directory is invalid")
+	}
+	if err := os.Chmod(tmpDir, 0o700); err != nil {
+		return false, fmt.Errorf("secure profile-picture temp directory: %w", err)
+	}
+	source, err := os.CreateTemp(tmpDir, "profile-picture-*")
+	if err != nil {
+		return false, fmt.Errorf("create profile-picture temp file: %w", err)
+	}
+	defer func() {
+		_ = source.Close()
+		_ = os.Remove(source.Name())
+	}()
+	written, err := io.Copy(source, io.LimitReader(response.Body, maxProfilePictureBytes+1))
+	if err != nil {
+		return false, fmt.Errorf("write profile-picture temp file: %w", err)
+	}
+	if written == 0 || written > maxProfilePictureBytes {
+		return false, fmt.Errorf("profile picture is empty or too large")
+	}
+	if _, err := source.Seek(0, io.SeekStart); err != nil {
+		return false, fmt.Errorf("rewind profile-picture temp file: %w", err)
+	}
+	if err := m.sendImageFile(ctx, chat, source, mimetype, ""); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func isWhatsAppPictureURL(value *url.URL) bool {
+	if value == nil || value.Scheme != "https" || value.User != nil {
+		return false
+	}
+	host := strings.ToLower(value.Hostname())
+	if host != "whatsapp.net" && !strings.HasSuffix(host, ".whatsapp.net") {
+		return false
+	}
+	return value.Port() == "" || value.Port() == "443"
 }
 
 // DownloadToFile streams WhatsApp media into a caller-provided file.

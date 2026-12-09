@@ -77,6 +77,7 @@ func run(args []string) error {
 	defer cacheService.Close()
 	dispatcher := cmds.NewDispatcher(nil, manager, "/", true, logger)
 	dispatcher.SetSettingsStore(settings, accountID)
+	dispatcher.SetDefaultCountryCode(cfg.DefaultCountryCode)
 	privacyHandler, err := features.NewPrivacyHandler(ctx, accountID, settings, settings, manager, logger)
 	if err != nil {
 		return fmt.Errorf("initialize privacy handlers: %w", err)

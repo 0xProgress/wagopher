@@ -20,13 +20,14 @@ type Messenger interface {
 
 // Ctx provides a command with its reply destination and dependencies.
 type Ctx struct {
-	Context   context.Context
-	Messenger Messenger
-	Chat      types.JID
-	Prefix    string
-	Registry  *Registry
-	Settings  store.Store
-	AccountID string
+	Context     context.Context
+	Messenger   Messenger
+	Chat        types.JID
+	Prefix      string
+	Registry    *Registry
+	Settings    store.Store
+	AccountID   string
+	CountryCode string
 }
 
 // Reply sends a short text response to the command's current chat.
@@ -46,13 +47,14 @@ type IncomingMessage struct {
 
 // Dispatcher parses incoming text and runs registered commands.
 type Dispatcher struct {
-	registry  *Registry
-	messenger Messenger
-	prefix    string
-	ownerOnly bool
-	logger    *slog.Logger
-	settings  store.Store
-	accountID string
+	registry    *Registry
+	messenger   Messenger
+	prefix      string
+	ownerOnly   bool
+	logger      *slog.Logger
+	settings    store.Store
+	accountID   string
+	countryCode string
 }
 
 // NewDispatcher constructs a dispatcher with the supplied command policy.
@@ -82,6 +84,11 @@ func (d *Dispatcher) SetSettingsStore(settings store.Store, accountID string) {
 	d.accountID = accountID
 }
 
+// SetDefaultCountryCode configures national-number normalization for utility commands.
+func (d *Dispatcher) SetDefaultCountryCode(countryCode string) {
+	d.countryCode = countryCode
+}
+
 func (d *Dispatcher) Dispatch(ctx context.Context, incoming IncomingMessage) error {
 	if d.ownerOnly && !incoming.FromMe {
 		return nil
@@ -108,13 +115,14 @@ func (d *Dispatcher) Dispatch(ctx context.Context, incoming IncomingMessage) err
 		return nil
 	}
 	commandCtx := &Ctx{
-		Context:   ctx,
-		Messenger: d.messenger,
-		Chat:      incoming.Chat,
-		Prefix:    prefix,
-		Registry:  d.registry,
-		Settings:  d.settings,
-		AccountID: d.accountID,
+		Context:     ctx,
+		Messenger:   d.messenger,
+		Chat:        incoming.Chat,
+		Prefix:      prefix,
+		Registry:    d.registry,
+		Settings:    d.settings,
+		AccountID:   d.accountID,
+		CountryCode: d.countryCode,
 	}
 	args := fields[1:]
 	if err := runCommand(ctx, command, commandCtx, args, d.logger); err != nil {
