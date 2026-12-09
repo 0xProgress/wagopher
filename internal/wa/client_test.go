@@ -15,9 +15,6 @@ func TestNewCreatesPrivateStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if manager.WhatsmeowClient() == nil {
-		t.Fatal("expected a whatsmeow client")
-	}
 	if err := manager.Close(); err != nil {
 		t.Fatal(err)
 	}

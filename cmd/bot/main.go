@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/0xProgress/wagopher/internal/cmds"
 	"github.com/0xProgress/wagopher/internal/config"
 	"github.com/0xProgress/wagopher/internal/wa"
 )
@@ -51,6 +52,10 @@ func run(args []string) error {
 			logger.Warn("could not close WhatsApp store")
 		}
 	}()
+
+	dispatcher := cmds.NewDispatcher(nil, manager, cfg.CommandPrefix, true, logger)
+	router := wa.NewRouter(ctx, dispatcher, logger)
+	manager.AddEventHandler(router.Handle)
 
 	if err := manager.Connect(ctx, cfg.PairPhone); err != nil && !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("connect WhatsApp client: %w", err)

@@ -20,12 +20,14 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// Manager owns the WhatsApp client and its persistent device store.
 type Manager struct {
 	client    *whatsmeow.Client
 	container *sqlstore.Container
 	logger    *slog.Logger
 }
 
+// New opens the private on-disk device store and constructs a WhatsApp client.
 func New(ctx context.Context, dataDir string, debug bool, logger *slog.Logger) (*Manager, error) {
 	if logger == nil {
 		logger = slog.Default()
@@ -72,6 +74,7 @@ func New(ctx context.Context, dataDir string, debug bool, logger *slog.Logger) (
 	return manager, nil
 }
 
+// Connect starts the client and waits for QR pairing unless a phone is supplied.
 func (m *Manager) Connect(ctx context.Context, pairPhone string) error {
 	if m.client.Store.ID != nil {
 		if err := m.client.Connect(); err != nil {
@@ -140,10 +143,7 @@ func (m *Manager) Connect(ctx context.Context, pairPhone string) error {
 	}
 }
 
-func (m *Manager) WhatsmeowClient() *whatsmeow.Client {
-	return m.client
-}
-
+// Close disconnects the client and closes its database.
 func (m *Manager) Close() error {
 	if m.client != nil {
 		m.client.Disconnect()
@@ -154,6 +154,11 @@ func (m *Manager) Close() error {
 		}
 	}
 	return nil
+}
+
+// AddEventHandler registers a function for WhatsApp events.
+func (m *Manager) AddEventHandler(handler func(any)) uint32 {
+	return m.client.AddEventHandler(handler)
 }
 
 func (m *Manager) handleEvent(event any) {
