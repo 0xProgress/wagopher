@@ -4,6 +4,8 @@ document.addEventListener('alpine:init', () => {
     page: 'overview',
     notice: '',
     busy: false,
+    loading: false,
+    loadError: '',
     cooldown: 0,
     csrf: '',
     phone: '',
@@ -20,6 +22,7 @@ document.addEventListener('alpine:init', () => {
     setupLinked: false,
     status: {},
     settings: {},
+    savedSettings: {},
     stats: {},
     commands: [],
     commandSearch: '',
@@ -130,7 +133,11 @@ document.addEventListener('alpine:init', () => {
     async init() {
       if (this.initialized) return;
       this.initialized = true;
-      this.theme = localStorage.getItem('wagopher-theme') || 'dark';
+      let savedTheme = '';
+      try {
+        savedTheme = localStorage.getItem('wagopher-theme') || '';
+      } catch (_) {}
+      this.theme = savedTheme || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
       document.documentElement.dataset.theme = this.theme;
       this.setupToken = new URLSearchParams(window.location.search).get('token') || '';
       if (this.setupToken) {
@@ -282,9 +289,17 @@ document.addEventListener('alpine:init', () => {
       }
     },
     async loadAll() {
-      const jobs = [this.loadStatus(), this.loadSettings(), this.loadCommands(), this.loadLogs(), this.loadStats()];
-      await Promise.all(jobs);
-      this.openEvents();
+      this.loading = true;
+      this.loadError = '';
+      try {
+        const jobs = [this.loadStatus(), this.loadSettings(), this.loadCommands(), this.loadLogs(), this.loadStats()];
+        await Promise.all(jobs);
+        this.openEvents();
+      } catch (_) {
+        this.loadError = 'Dashboard data could not be loaded.';
+      } finally {
+        this.loading = false;
+      }
     },
     async loadStatus() {
       this.status = await this.api('/api/status');
@@ -292,6 +307,7 @@ document.addEventListener('alpine:init', () => {
     async loadSettings() {
       const result = await this.api('/api/settings');
       this.settings = result.values || {};
+      this.savedSettings = {...this.settings};
     },
     async loadCommands() {
       const result = await this.api('/api/commands');
@@ -343,15 +359,20 @@ document.addEventListener('alpine:init', () => {
       return this.settings[key] && this.settings[key] !== 'off';
     },
     async saveSetting(key) {
+      const previous = this.savedSettings[key];
+      const value = this.settings[key];
       try {
-        await this.api(`/api/settings/${encodeURIComponent(key)}`, {method: 'PUT', body: JSON.stringify({value: this.settings[key]})});
+        await this.api(`/api/settings/${encodeURIComponent(key)}`, {method: 'PUT', body: JSON.stringify({value})});
+        this.savedSettings[key] = value;
         this.notice = 'Setting saved.';
       } catch (error) {
+        this.settings[key] = previous;
         this.notice = error.message;
       }
     },
     async wipeCache() {
-      if (!window.confirm('Wipe all cached messages and media from this device?')) return;
+      const cachedSize = this.formatBytes(this.stats.cache_bytes || 0);
+      if (!window.confirm(`Wipe all cached messages and media from this device (${cachedSize})?`)) return;
       try {
         await this.api('/api/cache/wipe', {method: 'POST', body: '{}'});
         this.notice = 'Cached data was cleared.';
@@ -419,7 +440,9 @@ document.addEventListener('alpine:init', () => {
     toggleTheme() {
       this.theme = this.theme === 'dark' ? 'light' : 'dark';
       document.documentElement.dataset.theme = this.theme;
-      localStorage.setItem('wagopher-theme', this.theme);
+      try {
+        localStorage.setItem('wagopher-theme', this.theme);
+      } catch (_) {}
     }
   }));
 });

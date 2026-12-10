@@ -12,8 +12,8 @@
 | 7. Away message | done | Private/group scope filtering, timezone-aware schedules, randomized bounded worker, atomic per-chat cooldown persistence, `/away` settings command, and fake-backed schedule/cooldown tests. Phone-level delivery still requires manual verification. |
 | 8. Utilities | done | Completed `/time`, `/qr`, `/currency`, `/getpp`, `/sticker`, `/toimg`, `/calc`, `/remind`, `/save`, `/status`, `/ghost`, and `/dl`; added persisted reminders, bounded workers, WhatsApp media send support, and SSRF-safe direct/yt-dlp networking tests. |
 | 9. Web API | done | Embedded dashboard endpoints, WhatsApp OTP authentication, hashed one-time setup token, hashed sessions, CSRF, rate limits, SSE, settings, chats, stats, logs, pairing, account, and authorization-number APIs are implemented. |
-| 10. Web UI | doing | Responsive embedded Alpine CSP dashboard and setup wizard are implemented; finish browser verification and complete remaining page/API interactions. |
-| 11. Packaging and docs | todo | |
+| 10. Web UI | done | Completed the existing Login, Setup, Overview, Privacy, Utility, Commands, Logs, and Account views with autosave rollback, dashboard loading/retry feedback, safe system-theme fallback, cache-size confirmation, connection status, focus visibility, and reduced-motion support. |
+| 11. Packaging and docs | doing | Implement doctor/tool diagnostics, packaging files, and end-user/contributor/security/testing docs. |
 | 12. Hardening | todo | |
 
 - Last command: `CGO_ENABLED=0 go test ./... && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 go build ./... && node --check internal/web/ui/app.js`

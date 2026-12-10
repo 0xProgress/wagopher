@@ -170,6 +170,8 @@ button:disabled { opacity: .6; cursor: wait; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
 .level-pill { width: max-content; padding: 4px 7px; border-radius: 5px; background: #24352e; color: var(--green); font-size: 9px; text-transform: uppercase; }
 .global-notice { position: fixed; right: 20px; bottom: 12px; z-index: 4; width: max-content; max-width: 90vw; padding: 9px 13px; border: 1px solid #355344; border-radius: 9px; background: #17241e; box-shadow: 0 8px 25px #0008; }
+button:focus-visible, a:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; } }
 [data-theme="light"] .auth-shell { background: radial-gradient(ellipse at 50% 0, #e1f4e9 0, transparent 38%), var(--bg); }
 [data-theme="light"] .auth-card { background: rgba(255,255,255,.96); box-shadow: 0 24px 80px #17372818; }
 [data-theme="light"] .welcome-row { border-color: #c1e0cf; background: linear-gradient(110deg, #e3f5e9, #f8fbf9 65%); }

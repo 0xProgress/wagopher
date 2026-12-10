@@ -95,6 +95,7 @@
           <h1 x-text="pageTitle"></h1>
         </div>
         <div class="top-actions">
+          <span class="connection-pill" :class="status.connected ? 'connected' : 'disconnected'" x-text="connectionLabel" role="status"></span>
           <span class="account-chip" x-text="status.account || 'Personal account'"></span>
           <button class="icon-button" aria-label="Toggle light or dark theme" @click="toggleTheme">☼</button>
           <button class="icon-button" aria-label="Sign out" @click="logout">↗</button>
@@ -102,6 +103,11 @@
       </header>
 
       <div class="content">
+        <div class="empty-state" role="status" x-show="loading">Loading dashboard…</div>
+        <div class="empty-state" role="alert" x-show="loadError">
+          <p x-text="loadError"></p>
+          <button class="secondary small" type="button" @click="loadAll">Retry</button>
+        </div>
         <section x-show="page === 'overview'">
           <div class="welcome-row">
             <div><p class="eyebrow">YOUR ACCOUNT</p><h2>Everything in one place.</h2><p class="muted">A private control centre for your personal WhatsApp bot.</p></div>
@@ -141,8 +147,7 @@
           <div class="setting-grid">
             <template x-for="item in privacySettings" :key="item.key"><article class="setting-card">
               <div class="setting-copy"><h3 x-text="item.label"></h3><p class="muted" x-text="item.description"></p></div>
-              <select x-model="settings[item.key]"><template x-for="choice in item.choices" :key="choice"><option :value="choice" x-text="choice"></option></template></select>
-              <button class="secondary small" @click="saveSetting(item.key)">Save</button>
+              <select x-model="settings[item.key]" @change="saveSetting(item.key)"><template x-for="choice in item.choices" :key="choice"><option :value="choice" x-text="choice"></option></template></select>
               <div class="chat-picker" x-show="item.chatListKey && settings[item.key] === 'chats'">
                 <input type="search" x-model="chatSearch" @input.debounce.300ms="loadChats" placeholder="Search contacts and groups">
                 <p class="muted" x-text="selectedChatCount(item) + ' selected'"></p>
@@ -157,8 +162,7 @@
           <div class="setting-grid">
             <template x-for="item in toggleSettings" :key="item.key"><article class="setting-card">
               <div class="setting-copy"><h3 x-text="item.label"></h3><p class="muted" x-text="item.description"></p></div>
-              <select x-model="settings[item.key]"><option value="off">off</option><option value="on">on</option></select>
-              <button class="secondary small" @click="saveSetting(item.key)">Save</button>
+              <select x-model="settings[item.key]" @change="saveSetting(item.key)"><option value="off">off</option><option value="on">on</option></select>
             </article></template>
           </div>
         </section>
@@ -168,8 +172,7 @@
           <div class="setting-grid">
             <template x-for="item in utilitySettings" :key="item.key"><article class="setting-card">
               <div class="setting-copy"><h3 x-text="item.label"></h3><p class="muted" x-text="item.description"></p></div>
-              <input class="setting-input" x-model="settings[item.key]" :type="item.type">
-              <button class="secondary small" @click="saveSetting(item.key)">Save</button>
+              <input class="setting-input" x-model="settings[item.key]" :type="item.type" @input.debounce.500ms="saveSetting(item.key)">
             </article></template>
           </div>
           <article class="action-card"><div><h3>Clear cached messages and media</h3><p class="muted">Remove locally retained message data from this device.</p></div><button class="danger" @click="wipeCache">Wipe cache</button></article>
