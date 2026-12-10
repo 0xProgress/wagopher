@@ -21,6 +21,7 @@ document.addEventListener('alpine:init', () => {
     pairCode: '',
     setupLinked: false,
     status: {},
+    tools: [],
     settings: {},
     savedSettings: {},
     stats: {},
@@ -129,6 +130,12 @@ document.addEventListener('alpine:init', () => {
     },
     get hasNoEnabledFeatures() {
       return !this.privacyCards.some((item) => this.isEnabled(item.key));
+    },
+    get missingTools() {
+      return this.tools.filter((tool) => !tool.available);
+    },
+    get missingToolsLabel() {
+      return this.missingTools.map((tool) => `${tool.name} is ${tool.reason}`).join('; ');
     },
     async init() {
       if (this.initialized) return;
@@ -303,6 +310,7 @@ document.addEventListener('alpine:init', () => {
     },
     async loadStatus() {
       this.status = await this.api('/api/status');
+      this.tools = Object.values(this.status.tools || {});
     },
     async loadSettings() {
       const result = await this.api('/api/settings');

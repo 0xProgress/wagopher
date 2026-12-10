@@ -26,18 +26,19 @@ type DownloadQueue interface {
 
 // Ctx provides a command with its reply destination and dependencies.
 type Ctx struct {
-	Context     context.Context
-	Messenger   Messenger
-	Chat        types.JID
-	Prefix      string
-	Registry    *Registry
-	Settings    store.Store
-	AccountID   string
-	CountryCode string
-	Event       *events.Message
-	MediaQueue  MediaQueue
-	Reminders   store.ReminderStore
-	Downloads   DownloadQueue
+	Context        context.Context
+	Messenger      Messenger
+	Chat           types.JID
+	Prefix         string
+	Registry       *Registry
+	Settings       store.Store
+	AccountID      string
+	CountryCode    string
+	Event          *events.Message
+	MediaQueue     MediaQueue
+	Reminders      store.ReminderStore
+	Downloads      DownloadQueue
+	AvailableTools map[string]bool
 }
 
 // Reply sends a short text response to the command's current chat.
@@ -65,17 +66,18 @@ type MediaQueue interface {
 
 // Dispatcher parses incoming text and runs registered commands.
 type Dispatcher struct {
-	registry    *Registry
-	messenger   Messenger
-	prefix      string
-	ownerOnly   bool
-	logger      *slog.Logger
-	settings    store.Store
-	accountID   string
-	countryCode string
-	mediaQueue  MediaQueue
-	reminders   store.ReminderStore
-	downloads   DownloadQueue
+	registry       *Registry
+	messenger      Messenger
+	prefix         string
+	ownerOnly      bool
+	logger         *slog.Logger
+	settings       store.Store
+	accountID      string
+	countryCode    string
+	mediaQueue     MediaQueue
+	reminders      store.ReminderStore
+	downloads      DownloadQueue
+	availableTools map[string]bool
 }
 
 // NewDispatcher constructs a dispatcher with the supplied command policy.
@@ -125,6 +127,14 @@ func (d *Dispatcher) SetDownloadQueue(queue DownloadQueue) {
 	d.downloads = queue
 }
 
+// SetAvailableTools updates the detected optional-tool states used by command dispatch.
+func (d *Dispatcher) SetAvailableTools(available map[string]bool) {
+	d.availableTools = make(map[string]bool, len(available))
+	for name, found := range available {
+		d.availableTools[name] = found
+	}
+}
+
 func (d *Dispatcher) Dispatch(ctx context.Context, incoming IncomingMessage) error {
 	if d.ownerOnly && !incoming.FromMe {
 		return nil
@@ -150,19 +160,25 @@ func (d *Dispatcher) Dispatch(ctx context.Context, incoming IncomingMessage) err
 	if !ok {
 		return nil
 	}
+	for _, requirement := range command.Requires {
+		if d.availableTools != nil && !d.availableTools[requirement] {
+			return d.messenger.SendText(ctx, incoming.Chat, requirement+" is unavailable; install it in ./bin or on PATH.")
+		}
+	}
 	commandCtx := &Ctx{
-		Context:     ctx,
-		Messenger:   d.messenger,
-		Chat:        incoming.Chat,
-		Prefix:      prefix,
-		Registry:    d.registry,
-		Settings:    d.settings,
-		AccountID:   d.accountID,
-		CountryCode: d.countryCode,
-		Event:       incoming.Event,
-		MediaQueue:  d.mediaQueue,
-		Reminders:   d.reminders,
-		Downloads:   d.downloads,
+		Context:        ctx,
+		Messenger:      d.messenger,
+		Chat:           incoming.Chat,
+		Prefix:         prefix,
+		Registry:       d.registry,
+		Settings:       d.settings,
+		AccountID:      d.accountID,
+		CountryCode:    d.countryCode,
+		Event:          incoming.Event,
+		MediaQueue:     d.mediaQueue,
+		Reminders:      d.reminders,
+		Downloads:      d.downloads,
+		AvailableTools: d.availableTools,
 	}
 	args := fields[1:]
 	if err := runCommand(ctx, command, commandCtx, args, d.logger); err != nil {

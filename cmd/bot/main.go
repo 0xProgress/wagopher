@@ -21,6 +21,7 @@ import (
 	"github.com/0xProgress/wagopher/internal/config"
 	"github.com/0xProgress/wagopher/internal/features"
 	"github.com/0xProgress/wagopher/internal/store/sqlite"
+	"github.com/0xProgress/wagopher/internal/tools"
 	"github.com/0xProgress/wagopher/internal/wa"
 	"github.com/0xProgress/wagopher/internal/web"
 )
@@ -35,6 +36,13 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == "doctor" {
+		cfg, err := config.Load(args[1:])
+		if err != nil {
+			return err
+		}
+		return runDoctor(cfg, version)
+	}
 	if len(args) > 0 && (args[0] == "login-code" || args[0] == "setup-token") {
 		cfg, err := config.Load(args[1:])
 		if err != nil {
@@ -52,12 +60,18 @@ func run(args []string) error {
 	}
 
 	level := slog.LevelWarn
-	if cfg.Debug {
+	if cfg.Debug || cfg.LogLevel == "debug" {
 		level = slog.LevelDebug
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	toolStatuses := tools.DetectAll(ctx)
+	for name, status := range toolStatuses {
+		if !status.Available {
+			logger.Warn("optional tool unavailable", "tool", name)
+		}
+	}
 
 	manager, err := newBackend(ctx, cfg, logger)
 	if err != nil {
@@ -98,6 +112,7 @@ func run(args []string) error {
 	}
 	defer downloadService.Close()
 	dispatcher := cmds.NewDispatcher(nil, manager, "/", true, logger)
+	dispatcher.SetAvailableTools(tools.Availability(toolStatuses))
 	dispatcher.SetSettingsStore(settings, accountID)
 	dispatcher.SetDefaultCountryCode(cfg.DefaultCountryCode)
 	dispatcher.SetMediaQueue(stickerService)
@@ -178,6 +193,14 @@ func run(args []string) error {
 			return nil
 		},
 		Version: version, Logger: logger,
+		Tools: func() map[string]tools.Status { return toolStatuses },
+		Doctor: func(ctx context.Context) string {
+			report, err := doctorReport(ctx, cfg, version)
+			if err != nil {
+				logger.Warn("doctor reported an issue")
+			}
+			return report
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("initialize dashboard server: %w", err)

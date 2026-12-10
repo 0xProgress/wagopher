@@ -28,9 +28,13 @@ go.work.sum
 
 # env file
 .env
+config.yaml
 
 # Runtime data and build outputs
 /data/
+*.db
+*.db-shm
+*.db-wal
 /bin/
 /dist/
 

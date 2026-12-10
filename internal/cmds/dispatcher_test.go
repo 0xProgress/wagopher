@@ -156,6 +156,7 @@ func TestBuiltInHelpAndMenu(t *testing.T) {
 		if err := dispatcher.Dispatch(context.Background(), IncomingMessage{FromMe: true, Text: text}); err != nil {
 			t.Fatal(err)
 		}
+
 	}
 	if len(messenger.sent) != 3 {
 		t.Fatalf("got %d replies, want 3", len(messenger.sent))
@@ -168,6 +169,26 @@ func TestBuiltInHelpAndMenu(t *testing.T) {
 	}
 	if !strings.Contains(messenger.sent[2], "!menu —") {
 		t.Fatalf("menu did not use configured prefix: %q", messenger.sent[2])
+	}
+}
+
+func TestDispatcherDisablesCommandWhenRequiredToolIsMissing(t *testing.T) {
+	registry := NewRegistry()
+	if err := registry.Register(&Command{
+		Name: "convert", Category: "Utilities", Summary: "Convert media",
+		Usage: "/convert", Examples: []string{"/convert"}, Requires: []string{"ffmpeg"},
+		Run: func(context.Context, *Ctx, []string) error { return nil },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	messenger := &fakeMessenger{}
+	dispatcher := NewDispatcher(registry, messenger, "/", true, nil)
+	dispatcher.SetAvailableTools(map[string]bool{"ffmpeg": false})
+	if err := dispatcher.Dispatch(context.Background(), IncomingMessage{FromMe: true, Text: "/convert"}); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(messenger.sent, []string{"ffmpeg is unavailable; install it in ./bin or on PATH."}) {
+		t.Fatalf("missing-tool response = %#v", messenger.sent)
 	}
 }
 

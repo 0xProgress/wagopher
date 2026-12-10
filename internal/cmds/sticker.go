@@ -13,6 +13,7 @@ func init() {
 		Summary:  "Convert a replied image or short video to a sticker",
 		Usage:    "/sticker (reply to an image or video)",
 		Examples: []string{"/sticker"},
+		Requires: []string{"ffmpeg"},
 		Run:      runSticker,
 	})
 }
@@ -37,6 +38,7 @@ func init() {
 		Summary:  "Convert a replied sticker to an image",
 		Usage:    "/toimg (reply to a sticker)",
 		Examples: []string{"/toimg"},
+		Requires: []string{"ffmpeg"},
 		Run:      runToImage,
 	})
 }

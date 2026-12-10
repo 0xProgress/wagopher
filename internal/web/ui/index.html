@@ -109,6 +109,9 @@
           <button class="secondary small" type="button" @click="loadAll">Retry</button>
         </div>
         <section x-show="page === 'overview'">
+          <div class="action-card" role="status" x-show="missingTools.length > 0">
+            <div><h3>Some optional commands are limited</h3><p class="muted" x-text="missingToolsLabel"></p></div>
+          </div>
           <div class="welcome-row">
             <div><p class="eyebrow">YOUR ACCOUNT</p><h2>Everything in one place.</h2><p class="muted">A private control centre for your personal WhatsApp bot.</p></div>
             <span class="connection-pill" :class="status.connected ? 'connected' : 'disconnected'" x-text="'● ' + connectionLabel"></span>
@@ -169,6 +172,14 @@
 
         <section x-show="page === 'utilities'">
           <div class="section-intro"><p class="muted">Tune your bot's defaults and run useful maintenance actions.</p></div>
+          <article class="action-card vertical">
+            <h2>Optional media tools</h2>
+            <p class="muted">Privacy features keep working when these optional tools are unavailable.</p>
+            <template x-for="tool in tools" :key="tool.name"><div class="number-row">
+              <strong x-text="tool.name"></strong>
+              <span x-text="tool.available ? tool.version + ' · ' + tool.path : tool.reason"></span>
+            </div></template>
+          </article>
           <div class="setting-grid">
             <template x-for="item in utilitySettings" :key="item.key"><article class="setting-card">
               <div class="setting-copy"><h3 x-text="item.label"></h3><p class="muted" x-text="item.description"></p></div>
@@ -185,6 +196,7 @@
             <p x-text="command.Summary"></p><small class="muted" x-text="command.Usage"></small>
             <small class="example-list" x-text="'Examples: ' + (command.Examples || []).join(' · ')"></small>
             <small class="muted" x-show="command.Aliases && command.Aliases.length" x-text="'Aliases: ' + (command.Aliases || []).join(', ')"></small>
+            <small class="muted" x-show="command.Requires && command.Requires.length" x-text="'Requires: ' + command.Requires.join(', ')"></small>
           </article></template></div>
         </section>
 

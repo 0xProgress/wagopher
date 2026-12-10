@@ -13,11 +13,11 @@
 | 8. Utilities | done | Completed `/time`, `/qr`, `/currency`, `/getpp`, `/sticker`, `/toimg`, `/calc`, `/remind`, `/save`, `/status`, `/ghost`, and `/dl`; added persisted reminders, bounded workers, WhatsApp media send support, and SSRF-safe direct/yt-dlp networking tests. |
 | 9. Web API | done | Embedded dashboard endpoints, WhatsApp OTP authentication, hashed one-time setup token, hashed sessions, CSRF, rate limits, SSE, settings, chats, stats, logs, pairing, account, and authorization-number APIs are implemented. |
 | 10. Web UI | done | Completed the existing Login, Setup, Overview, Privacy, Utility, Commands, Logs, and Account views with autosave rollback, dashboard loading/retry feedback, safe system-theme fallback, cache-size confirmation, connection status, focus visibility, and reduced-motion support. |
-| 11. Packaging and docs | doing | Implement doctor/tool diagnostics, packaging files, and end-user/contributor/security/testing docs. |
-| 12. Hardening | todo | |
+| 11. Packaging and docs | done | Added `doctor`, startup tool probes and graceful ffmpeg degradation, dashboard/menu tool reporting, Docker/Pterodactyl files, release workflow, issue/funding metadata, and README/CONTRIBUTING/SECURITY/TESTING docs. The official license text is blocked by unavailable network access and is recorded in BLOCKERS. |
+| 12. Hardening | doing | Walking pre-release checks, adding debug-only localhost pprof, and recording verified work versus real-phone/external deployment tasks in REPORT. |
 
-- Last command: `CGO_ENABLED=0 go test ./... && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 go build ./... && node --check internal/web/ui/app.js`
+- Last command: `gofmt -w ... && CGO_ENABLED=0 go build ./... && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 go test ./... && node --check internal/web/ui/app.js`
 - Note: a live-process devfake media smoke run was correctly paused by the 90% disk watermark (runner filesystem was 93% full); deterministic component-level fake end-to-end media tests pass with a simulated low-usage filesystem.
 - Manual test: enable `/away on`, set `/away schedule 22:00-07:00`, and message the linked account from another phone both inside and outside that local-time window; repeat within the cooldown and after it expires.
 - Manual test: reply to an image and a short video with `/sticker`, reply to a sticker with `/toimg`, reply to a status with `/save`, schedule `/remind 1m check in`, toggle `/status on|off` and `/ghost on|off`, and try `/dl` with a direct public media link and an unsupported/private URL. The devfake smoke verifies `/calc` dispatch; real WhatsApp media/status behavior still needs a phone.
-- Next step: finish Phase 10 dashboard interactions and verify the setup/login flows in devfake mode at desktop and mobile widths.
+- Next step: implement localhost-only pprof behind `--debug`, review remaining pre-release checklist gaps, and finalize `docs/REPORT.md` / `docs/BLOCKERS.md`.
