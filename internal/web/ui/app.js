@@ -4,6 +4,8 @@ document.addEventListener('alpine:init', () => {
     page: 'overview',
     notice: '',
     busy: false,
+    loading: false,
+    loadError: '',
     cooldown: 0,
     csrf: '',
     phone: '',
@@ -19,7 +21,10 @@ document.addEventListener('alpine:init', () => {
     pairCode: '',
     setupLinked: false,
     status: {},
+    tools: [],
     settings: {},
+    savedSettings: {},
+    settingSaveIDs: {},
     stats: {},
     commands: [],
     commandSearch: '',
@@ -127,10 +132,20 @@ document.addEventListener('alpine:init', () => {
     get hasNoEnabledFeatures() {
       return !this.privacyCards.some((item) => this.isEnabled(item.key));
     },
+    get missingTools() {
+      return this.tools.filter((tool) => !tool.available);
+    },
+    get missingToolsLabel() {
+      return this.missingTools.map((tool) => `${tool.name} is ${tool.reason}`).join('; ');
+    },
     async init() {
       if (this.initialized) return;
       this.initialized = true;
-      this.theme = localStorage.getItem('wagopher-theme') || 'dark';
+      let savedTheme = '';
+      try {
+        savedTheme = localStorage.getItem('wagopher-theme') || '';
+      } catch (_) {}
+      this.theme = savedTheme || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
       document.documentElement.dataset.theme = this.theme;
       this.setupToken = new URLSearchParams(window.location.search).get('token') || '';
       if (this.setupToken) {
@@ -282,16 +297,26 @@ document.addEventListener('alpine:init', () => {
       }
     },
     async loadAll() {
-      const jobs = [this.loadStatus(), this.loadSettings(), this.loadCommands(), this.loadLogs(), this.loadStats()];
-      await Promise.all(jobs);
-      this.openEvents();
+      this.loading = true;
+      this.loadError = '';
+      try {
+        const jobs = [this.loadStatus(), this.loadSettings(), this.loadCommands(), this.loadLogs(), this.loadStats()];
+        await Promise.all(jobs);
+        this.openEvents();
+      } catch (error) {
+        this.loadError = error.message || 'Dashboard data could not be loaded.';
+      } finally {
+        this.loading = false;
+      }
     },
     async loadStatus() {
       this.status = await this.api('/api/status');
+      this.tools = Object.values(this.status.tools || {});
     },
     async loadSettings() {
       const result = await this.api('/api/settings');
       this.settings = result.values || {};
+      this.savedSettings = {...this.settings};
     },
     async loadCommands() {
       const result = await this.api('/api/commands');
@@ -311,13 +336,17 @@ document.addEventListener('alpine:init', () => {
       try {
         const result = await this.api('/api/auth/numbers');
         this.numbers = result.numbers || [];
-      } catch (_) {}
+      } catch (error) {
+        this.notice = error.message;
+      }
     },
     async loadSessions() {
       try {
         const result = await this.api('/api/auth/sessions');
         this.sessions = result.sessions || [];
-      } catch (_) {}
+      } catch (error) {
+        this.notice = error.message;
+      }
     },
     openEvents() {
       if (this.events) this.events.close();
@@ -343,15 +372,26 @@ document.addEventListener('alpine:init', () => {
       return this.settings[key] && this.settings[key] !== 'off';
     },
     async saveSetting(key) {
+      const previous = this.savedSettings[key];
+      const value = this.settings[key];
+      const requestID = (this.settingSaveIDs[key] || 0) + 1;
+      this.settingSaveIDs[key] = requestID;
       try {
-        await this.api(`/api/settings/${encodeURIComponent(key)}`, {method: 'PUT', body: JSON.stringify({value: this.settings[key]})});
-        this.notice = 'Setting saved.';
+        await this.api(`/api/settings/${encodeURIComponent(key)}`, {method: 'PUT', body: JSON.stringify({value})});
+        if (this.settingSaveIDs[key] === requestID) {
+          this.savedSettings[key] = value;
+          this.notice = 'Setting saved.';
+        }
       } catch (error) {
-        this.notice = error.message;
+        if (this.settingSaveIDs[key] === requestID) {
+          if (this.settings[key] === value) this.settings[key] = previous;
+          this.notice = error.message;
+        }
       }
     },
     async wipeCache() {
-      if (!window.confirm('Wipe all cached messages and media from this device?')) return;
+      const cachedSize = this.formatBytes(this.stats.cache_bytes || 0);
+      if (!window.confirm(`Wipe all cached messages and media from this device (${cachedSize})?`)) return;
       try {
         await this.api('/api/cache/wipe', {method: 'POST', body: '{}'});
         this.notice = 'Cached data was cleared.';
@@ -398,8 +438,10 @@ document.addEventListener('alpine:init', () => {
     async logout() {
       try {
         await this.api('/api/logout', {method: 'POST', body: '{}'});
-      } catch (_) {}
-      window.location.href = '/';
+        window.location.href = '/';
+      } catch (error) {
+        this.notice = error.message;
+      }
     },
     formatTime(value) {
       return value ? new Date(value).toLocaleString() : '';
@@ -419,7 +461,9 @@ document.addEventListener('alpine:init', () => {
     toggleTheme() {
       this.theme = this.theme === 'dark' ? 'light' : 'dark';
       document.documentElement.dataset.theme = this.theme;
-      localStorage.setItem('wagopher-theme', this.theme);
+      try {
+        localStorage.setItem('wagopher-theme', this.theme);
+      } catch (_) {}
     }
   }));
 });

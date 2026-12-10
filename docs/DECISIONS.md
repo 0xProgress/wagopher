@@ -12,3 +12,5 @@
 - Vendor Alpine.js 3.17.6's CSP build rather than its regular runtime-evaluation build; this keeps the embedded UI compatible with the dashboard's strict `script-src 'self'` policy without `unsafe-eval`.
 - Persist setup-token digests only, reuse an unconsumed digest across restarts, delete it when redeemed, and issue a new token after account logout so the one-time link survives process restarts without persisting the secret.
 - Allow `cache_media: chats` as a scope because the settings schema already includes `cache_media_chats` and the dashboard's specific-chat picker must be able to configure it.
+- Keep Pterodactyl tool updates opt-in; `AUTO_UPDATE_TOOLS=1` runs yt-dlp's official self-update at process startup, while ffmpeg is only installed during egg setup because its release artifacts do not have a stable in-place updater.
+- Restrict `LOG_LEVEL` to `warn` and `debug`; the default stays quiet, and debug profiling binds only to `127.0.0.1:6060` when the `--debug` flag is explicitly enabled.

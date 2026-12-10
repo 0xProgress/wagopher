@@ -1,0 +1,9 @@
+.git
+.github
+data
+bin
+dist
+bot
+*.db
+*.db-shm
+*.db-wal

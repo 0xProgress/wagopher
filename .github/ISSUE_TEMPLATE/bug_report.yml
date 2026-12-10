@@ -1,0 +1,26 @@
+name: Bug report
+description: Report a reproducible problem
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Wagopher version
+      description: Include the output of `wagopher --version` or `wagopher doctor`.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include expected and actual behavior. Remove personal data and message content.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Redact phone numbers, tokens, session data, and message content.
+      render: text
+    validations:
+      required: false

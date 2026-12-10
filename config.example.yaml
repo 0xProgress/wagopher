@@ -1,5 +1,6 @@
 data_dir: ./data
 host: 127.0.0.1
 port: 8080
+log_level: warn
 debug: false
 default_country_code: ""

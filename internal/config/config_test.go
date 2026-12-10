@@ -13,7 +13,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.DataDir != "./data" || cfg.Host != "127.0.0.1" || cfg.Port != 8080 {
+	if cfg.DataDir != "./data" || cfg.Host != "127.0.0.1" || cfg.Port != 8080 || cfg.LogLevel != "warn" {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 }
@@ -25,12 +25,13 @@ func TestLoadPrecedence(t *testing.T) {
 	}
 	t.Setenv("WAGOPHER_PORT", "8100")
 	t.Setenv("WAGOPHER_DEBUG", "true")
+	t.Setenv("LOG_LEVEL", "debug")
 
 	cfg, err := Load([]string{"--config", path, "--port", "8200", "--debug=false"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Host != "0.0.0.0" || cfg.Port != 8200 || cfg.Debug {
+	if cfg.Host != "0.0.0.0" || cfg.Port != 8200 || cfg.Debug || cfg.LogLevel != "debug" {
 		t.Fatalf("CLI values must override environment and YAML: %+v", cfg)
 	}
 }

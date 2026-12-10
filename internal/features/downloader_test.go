@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +23,23 @@ type staticResolver []net.IPAddr
 
 func (r staticResolver) LookupIPAddr(context.Context, string) ([]net.IPAddr, error) {
 	return []net.IPAddr(r), nil
+}
+
+type sequenceResolver struct {
+	mu      sync.Mutex
+	results [][]net.IPAddr
+	calls   int
+}
+
+func (r *sequenceResolver) LookupIPAddr(context.Context, string) ([]net.IPAddr, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	index := r.calls
+	r.calls++
+	if index >= len(r.results) {
+		index = len(r.results) - 1
+	}
+	return r.results[index], nil
 }
 
 func TestDownloadURLBlocksPrivateTargetsAndNonHTTPPorts(t *testing.T) {
@@ -131,6 +149,35 @@ func TestSafeDialRejectsPrivateDNSBeforeConnecting(t *testing.T) {
 	_, err := safeDial(context.Background(), "tcp", "example.org:443", staticResolver{{IP: net.ParseIP("::1")}})
 	if err == nil {
 		t.Fatal("expected private DNS result to be blocked")
+	}
+}
+
+func TestRedirectValidationRejectsPrivateAddress(t *testing.T) {
+	target, err := url.Parse("https://redirect.example/file.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := newSafeHTTPClient(staticResolver{{IP: net.ParseIP("10.0.0.4")}}, nil)
+	request := &http.Request{URL: target}
+	if err := client.CheckRedirect(request, nil); err == nil {
+		t.Fatal("expected redirect to a private DNS address to be rejected")
+	}
+}
+
+func TestSafeDialRejectsDNSRebindingAfterInitialValidation(t *testing.T) {
+	resolver := &sequenceResolver{results: [][]net.IPAddr{
+		{{IP: net.ParseIP("93.184.216.34")}},
+		{{IP: net.ParseIP("10.0.0.8")}},
+	}}
+	target, err := url.Parse("https://changing.example/file.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateDownloadURL(context.Background(), target, resolver); err != nil {
+		t.Fatalf("initial public resolution failed: %v", err)
+	}
+	if _, err := safeDial(context.Background(), "tcp", "changing.example:443", resolver); err == nil {
+		t.Fatal("expected rebinding to a private address to be rejected")
 	}
 }
 

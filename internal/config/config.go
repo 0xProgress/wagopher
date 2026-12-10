@@ -19,6 +19,7 @@ type Config struct {
 	Host               string `yaml:"host"`
 	Port               int    `yaml:"port"`
 	Debug              bool   `yaml:"debug"`
+	LogLevel           string `yaml:"log_level"`
 	DefaultCountryCode string `yaml:"default_country_code"`
 	SetupToken         string `yaml:"-"`
 	PairPhone          string `yaml:"-"`
@@ -29,9 +30,10 @@ type Config struct {
 
 func Defaults() Config {
 	return Config{
-		DataDir: "./data",
-		Host:    "127.0.0.1",
-		Port:    8080,
+		DataDir:  "./data",
+		Host:     "127.0.0.1",
+		Port:     8080,
+		LogLevel: "warn",
 	}
 }
 
@@ -100,6 +102,7 @@ func applyEnvironment(cfg *Config) error {
 		"WAGOPHER_PAIR_PHONE":           &cfg.PairPhone,
 		"WAGOPHER_SETUP_TOKEN":          &cfg.SetupToken,
 		"SETUP_TOKEN":                   &cfg.SetupToken,
+		"LOG_LEVEL":                     &cfg.LogLevel,
 	} {
 		if value, ok := os.LookupEnv(key); ok {
 			*target = value
@@ -129,7 +132,7 @@ func applyFlags(args []string, configFile string, cfg *Config) error {
 	flags.StringVar(&cfg.DataDir, "data", cfg.DataDir, "data directory")
 	flags.StringVar(&cfg.Host, "host", cfg.Host, "dashboard bind address")
 	flags.IntVar(&cfg.Port, "port", cfg.Port, "dashboard port")
-	flags.BoolVar(&cfg.Debug, "debug", cfg.Debug, "enable debug logging")
+	flags.BoolVar(&cfg.Debug, "debug", cfg.Debug, "enable debug logging and localhost pprof")
 	flags.StringVar(&cfg.PairPhone, "pair-phone", cfg.PairPhone, "pair using a phone number")
 	flags.BoolVar(&cfg.Version, "version", false, "print version")
 	flags.StringVar(&cfg.DefaultCountryCode, "country-code", cfg.DefaultCountryCode, "default country calling code")
@@ -149,6 +152,9 @@ func (cfg Config) Validate() error {
 	}
 	if cfg.Port < 1 || cfg.Port > 65535 {
 		return errors.New("port must be between 1 and 65535")
+	}
+	if cfg.LogLevel != "warn" && cfg.LogLevel != "debug" {
+		return errors.New("log level must be warn or debug")
 	}
 	return nil
 }

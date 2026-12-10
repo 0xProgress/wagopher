@@ -19,6 +19,7 @@ type Command struct {
 	Summary  string
 	Usage    string
 	Examples []string
+	Requires []string
 	Run      func(ctx context.Context, commandCtx *Ctx, args []string) error
 }
 
@@ -48,6 +49,7 @@ func (r *Registry) Register(command *Command) error {
 	copyCommand := *command
 	copyCommand.Aliases = append([]string(nil), command.Aliases...)
 	copyCommand.Examples = append([]string(nil), command.Examples...)
+	copyCommand.Requires = append([]string(nil), command.Requires...)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -104,6 +106,7 @@ func cloneCommand(command *Command) *Command {
 	copyCommand := *command
 	copyCommand.Aliases = append([]string(nil), command.Aliases...)
 	copyCommand.Examples = append([]string(nil), command.Examples...)
+	copyCommand.Requires = append([]string(nil), command.Requires...)
 	return &copyCommand
 }
 

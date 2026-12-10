@@ -21,6 +21,7 @@ import (
 
 	"github.com/0xProgress/wagopher/internal/cmds"
 	"github.com/0xProgress/wagopher/internal/store"
+	"github.com/0xProgress/wagopher/internal/tools"
 	"rsc.io/qr"
 )
 
@@ -148,6 +149,7 @@ type APIOptions struct {
 	LogoutAccount   func(context.Context) error
 	ResetSetupToken func() error
 	Doctor          func(context.Context) string
+	Tools           func() map[string]tools.Status
 	Version         string
 	Logger          *slog.Logger
 }
@@ -403,6 +405,9 @@ func (s *Server) statusView() map[string]any {
 		"version": s.options.Version, "uptime_seconds": int64(time.Since(processStartedAt).Seconds()),
 		"default_country_code": s.options.CountryCode,
 	}
+	if s.options.Tools != nil {
+		result["tools"] = s.options.Tools()
+	}
 	if s.options.Status != nil {
 		for key, value := range s.options.Status() {
 			result[key] = value
@@ -543,7 +548,11 @@ func (s *Server) chats(writer http.ResponseWriter, request *http.Request) {
 }
 
 func (s *Server) commands(writer http.ResponseWriter, _ *http.Request) {
-	writeJSON(writer, http.StatusOK, map[string]any{"commands": s.options.Registry.List()})
+	result := map[string]any{"commands": s.options.Registry.List()}
+	if s.options.Tools != nil {
+		result["tools"] = s.options.Tools()
+	}
+	writeJSON(writer, http.StatusOK, result)
 }
 
 func (s *Server) stats(writer http.ResponseWriter, request *http.Request) {
