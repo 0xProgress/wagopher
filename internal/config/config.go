@@ -132,7 +132,7 @@ func applyFlags(args []string, configFile string, cfg *Config) error {
 	flags.StringVar(&cfg.DataDir, "data", cfg.DataDir, "data directory")
 	flags.StringVar(&cfg.Host, "host", cfg.Host, "dashboard bind address")
 	flags.IntVar(&cfg.Port, "port", cfg.Port, "dashboard port")
-	flags.BoolVar(&cfg.Debug, "debug", cfg.Debug, "enable debug logging")
+	flags.BoolVar(&cfg.Debug, "debug", cfg.Debug, "enable debug logging and localhost pprof")
 	flags.StringVar(&cfg.PairPhone, "pair-phone", cfg.PairPhone, "pair using a phone number")
 	flags.BoolVar(&cfg.Version, "version", false, "print version")
 	flags.StringVar(&cfg.DefaultCountryCode, "country-code", cfg.DefaultCountryCode, "default country calling code")

@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	_ "net/http/pprof"
+
 	"github.com/0xProgress/wagopher/internal/cache"
 	"github.com/0xProgress/wagopher/internal/cmds"
 	"github.com/0xProgress/wagopher/internal/config"
@@ -212,6 +214,26 @@ func run(args []string) error {
 	httpServer := &http.Server{
 		Handler: dashboard.Handler(), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,
+	}
+	if cfg.Debug {
+		debugListener, listenErr := net.Listen("tcp", "127.0.0.1:6060")
+		if listenErr != nil {
+			logger.Warn("debug profiler is unavailable")
+		} else {
+			debugServer := &http.Server{Handler: http.DefaultServeMux, ReadHeaderTimeout: 5 * time.Second}
+			go func() {
+				if err := debugServer.Serve(debugListener); err != nil && err != http.ErrServerClosed {
+					logger.Warn("debug profiler stopped")
+				}
+			}()
+			defer func() {
+				shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				if err := debugServer.Shutdown(shutdownCtx); err != nil {
+					logger.Warn("could not shut down debug profiler cleanly")
+				}
+			}()
+		}
 	}
 	serveErrors := make(chan error, 1)
 	go func() {

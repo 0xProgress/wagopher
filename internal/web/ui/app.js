@@ -24,6 +24,7 @@ document.addEventListener('alpine:init', () => {
     tools: [],
     settings: {},
     savedSettings: {},
+    settingSaveIDs: {},
     stats: {},
     commands: [],
     commandSearch: '',
@@ -302,8 +303,8 @@ document.addEventListener('alpine:init', () => {
         const jobs = [this.loadStatus(), this.loadSettings(), this.loadCommands(), this.loadLogs(), this.loadStats()];
         await Promise.all(jobs);
         this.openEvents();
-      } catch (_) {
-        this.loadError = 'Dashboard data could not be loaded.';
+      } catch (error) {
+        this.loadError = error.message || 'Dashboard data could not be loaded.';
       } finally {
         this.loading = false;
       }
@@ -335,13 +336,17 @@ document.addEventListener('alpine:init', () => {
       try {
         const result = await this.api('/api/auth/numbers');
         this.numbers = result.numbers || [];
-      } catch (_) {}
+      } catch (error) {
+        this.notice = error.message;
+      }
     },
     async loadSessions() {
       try {
         const result = await this.api('/api/auth/sessions');
         this.sessions = result.sessions || [];
-      } catch (_) {}
+      } catch (error) {
+        this.notice = error.message;
+      }
     },
     openEvents() {
       if (this.events) this.events.close();
@@ -369,13 +374,19 @@ document.addEventListener('alpine:init', () => {
     async saveSetting(key) {
       const previous = this.savedSettings[key];
       const value = this.settings[key];
+      const requestID = (this.settingSaveIDs[key] || 0) + 1;
+      this.settingSaveIDs[key] = requestID;
       try {
         await this.api(`/api/settings/${encodeURIComponent(key)}`, {method: 'PUT', body: JSON.stringify({value})});
-        this.savedSettings[key] = value;
-        this.notice = 'Setting saved.';
+        if (this.settingSaveIDs[key] === requestID) {
+          this.savedSettings[key] = value;
+          this.notice = 'Setting saved.';
+        }
       } catch (error) {
-        this.settings[key] = previous;
-        this.notice = error.message;
+        if (this.settingSaveIDs[key] === requestID) {
+          if (this.settings[key] === value) this.settings[key] = previous;
+          this.notice = error.message;
+        }
       }
     },
     async wipeCache() {
@@ -427,8 +438,10 @@ document.addEventListener('alpine:init', () => {
     async logout() {
       try {
         await this.api('/api/logout', {method: 'POST', body: '{}'});
-      } catch (_) {}
-      window.location.href = '/';
+        window.location.href = '/';
+      } catch (error) {
+        this.notice = error.message;
+      }
     },
     formatTime(value) {
       return value ? new Date(value).toLocaleString() : '';

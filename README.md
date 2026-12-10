@@ -29,6 +29,9 @@ make build
 CGO_ENABLED=0 go test ./...
 ```
 
+`--debug` enables debug logs and a localhost-only Go profiler at
+`http://127.0.0.1:6060/debug/pprof/`.
+
 Configuration can be supplied with flags, environment variables, or
 `config.example.yaml`. Use `--host 0.0.0.0 --port <port>` only when the host
 requires it; protect the dashboard with a trusted HTTPS proxy or private
