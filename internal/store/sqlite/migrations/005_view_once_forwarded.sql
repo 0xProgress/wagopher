@@ -1,1 +1,0 @@
-ALTER TABLE messages ADD COLUMN view_once_forwarded INTEGER NOT NULL DEFAULT 0;

@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wagopher — Go WhatsApp Bot &amp; Plugin Control Plane</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+
+<body>
+  <div id="top-loader" class="top-loader" aria-hidden="true"></div>
+
+  <div id="top-ribbon" class="announcement-ribbon" hidden>
+    <div class="container ribbon-inner">
+      <p>
+        <strong>Wagopher</strong>
+        <span id="ribbon-summary">Pair a WhatsApp number or sign in.</span>
+        <a href="/pair.html" data-nav="/pair" class="text-link">Pair device</a>
+      </p>
+    </div>
+  </div>
+
+  <header id="main-header" class="nav-bar">
+    <div class="container nav-inner">
+      <a href="/index.html" data-nav="/" class="brand-mark" aria-label="Wagopher Home">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 2.5L21 9.2L12 21.5L3 9.2L12 2.5Z" stroke="currentColor" stroke-width="1.8"
+            stroke-linejoin="round" />
+          <path d="M3 9.2H21M12 2.5L7.5 9.2L12 21.5L16.5 9.2L12 2.5Z" stroke="currentColor" stroke-width="1.3"
+            stroke-linejoin="round" />
+        </svg>
+        <span>Wagopher</span>
+      </a>
+
+      <nav class="desktop-menu" aria-label="Primary">
+        <a href="/index.html" data-nav="/" class="menu-link active">Overview</a>
+        <a href="/pair.html" data-nav="/pair" class="menu-link">Pair</a>
+        <a href="/dashboard.html" data-nav="/dashboard" class="menu-link auth-only-link" hidden>Dashboard</a>
+        <a href="/settings.html" data-nav="/settings" class="menu-link auth-only-link" hidden>Settings &amp; Plugins</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" id="nav-logout-btn" class="btn-secondary btn-sm auth-only-link" hidden>
+          Logout
+        </button>
+        <a href="/login.html" data-nav="/login" id="nav-primary-cta" class="btn-primary btn-sm">
+          <span>Sign in</span>
+        </a>
+        <button id="mobile-menu-btn" class="btn-icon-circle mobile-only" aria-label="Open menu">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+            <path d="M3 6H17M3 10H17M3 14H17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div id="mobile-drawer" class="mobile-drawer" hidden>
+    <div class="drawer-head">
+      <span class="brand-mark">Wagopher</span>
+      <button id="mobile-close-btn" class="btn-icon-circle" aria-label="Close menu">
+        ✕
+      </button>
+    </div>
+    <div class="drawer-links">
+      <a href="/index.html" data-nav="/" class="drawer-link">Overview</a>
+      <a href="/pair.html" data-nav="/pair" class="drawer-link">Pair</a>
+      <a href="/login.html" data-nav="/login" id="drawer-login-link" class="drawer-link">Sign in</a>
+      <a href="/dashboard.html" data-nav="/dashboard" class="drawer-link auth-only-link" hidden>Dashboard</a>
+      <a href="/settings.html" data-nav="/settings" class="drawer-link auth-only-link" hidden>Settings &amp; Plugins</a>
+    </div>
+  </div>
+
+  <main id="page-root" class="page-enter">
+    <section id="view-landing" class="view active">
+      <div class="container">
+        <div class="hero-block">
+          <span class="eyebrow-pill">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span>Go · whatsmeow · SQLite</span>
+          </span>
+          <h1 class="display-hero">
+            WhatsApp automation in a single binary.
+          </h1>
+          <p class="lead-hero">
+            Connect accounts directly via <code>whatsmeow</code>, scope
+            plugins per chat in SQLite, and run the entire control plane with
+            zero sidecars.
+          </p>
+          <div class="hero-cta-wrap">
+            <a href="/pair.html" data-nav="/pair" id="hero-primary-btn" class="btn-primary btn-lg">
+              <span>Pair WhatsApp</span>
+            </a>
+            <a href="/login.html" data-nav="/login" class="btn-secondary btn-lg">Sign in to console</a>
+          </div>
+        </div>
+
+        <section class="landing-band">
+          <div class="band-header">
+            <div>
+              <h2 class="display-xl">Built for low overhead.</h2>
+            </div>
+            <p class="band-sub">
+              No Node workers, no Python bridges, no sprawling YAML trees.
+              Everything compiles into one static executable.
+            </p>
+          </div>
+
+          <div class="bento-2">
+            <article class="gradient-spotlight-card spotlight-violet">
+              <div>
+                <span class="spotlight-tag">Single Static Binary</span>
+                <h3 style="margin-top: 14px">
+                  Zero runtime bloat. Runs anywhere.
+                </h3>
+                <p style="margin-top: 10px">
+                  Embedded control UI, WAL-mode SQLite persistence, and
+                  rolling TTL cache for media, OTP codes, and sessions.
+                </p>
+              </div>
+              <pre class="terminal-preview"><span class="dim">$</span> ./wagopher serve
+<span class="dim">[sqlite]</span> wal enabled · ttl gc active
+<span class="dim">[http]</span>   control plane listening on :8080</pre>
+            </article>
+
+            <article class="gradient-spotlight-card spotlight-orange">
+              <div>
+                <span class="spotlight-tag">Granular Scoping</span>
+                <h3 style="margin-top: 14px">
+                  Per-account &amp; per-chat plugin rules.
+                </h3>
+                <p style="margin-top: 10px">
+                  Target <code>all</code>, <code>private</code>,
+                  <code>group</code>, <code>allowlist</code>, or
+                  <code>blocklist</code> JIDs—with explicit command overrides
+                  via <code>allow_cmds</code>.
+                </p>
+              </div>
+              <pre class="terminal-preview">{
+  "mode": "allowlist",
+  "targets": ["1203630...@g.us"],
+  "allow_cmds": true
+}</pre>
+            </article>
+
+            <article class="surface-card">
+              <span class="utility-chip">Schema-driven UI</span>
+              <h3>Plugins declare their own settings</h3>
+              <p>
+                Each plugin exports a typed <code>SettingField</code> schema
+                and defaults. The settings view renders live controls and
+                persists SQLite overrides automatically.
+              </p>
+            </article>
+
+            <article class="surface-card">
+              <span class="utility-chip">Event Hooks</span>
+              <h3>Built for passive &amp; active workflows</h3>
+              <p>
+                Subscribes directly to <code>whatsmeow</code> events with a
+                bounded message cache for anti-delete, view-once recovery, and
+                custom command handlers.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <section class="landing-band">
+          <div class="band-header">
+            <div>
+              <h2 class="display-xl">Three steps to live.</h2>
+            </div>
+            <p class="band-sub">
+              Link a device, authenticate your session, and tune prefixes or
+              plugin scopes on the fly.
+            </p>
+          </div>
+
+          <div class="bento-3">
+            <div class="surface-card">
+              <span class="step-index">01</span>
+              <h3>Run &amp; pair a device</h3>
+              <p>
+                Open
+                <a href="/pair.html" data-nav="/pair" class="accent-link">/pair</a>
+                and link via 8-digit phone code or live QR stream. Wagopher
+                sends your initial password to WhatsApp self-chat.
+              </p>
+            </div>
+            <div class="surface-card">
+              <span class="step-index">02</span>
+              <h3>Authenticate session</h3>
+              <p>
+                Sign in on
+                <a href="/login.html" data-nav="/login" class="accent-link">/login</a>
+                with your phone number and generated password—or request a
+                one-time 6-digit code in WhatsApp.
+              </p>
+            </div>
+            <div class="surface-card">
+              <span class="step-index">03</span>
+              <h3>Tune scopes &amp; plugins</h3>
+              <p>
+                Configure command prefix, owner-only mode, sudo JIDs, and
+                per-plugin chat scopes in
+                <a href="/settings.html" data-nav="/settings" class="accent-link">/settings</a>.
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>Wagopher</strong>
+        <span>Go · whatsmeow · SQLite</span>
+      </div>
+      <div class="footer-links">
+        <a href="/index.html" data-nav="/">Overview</a>
+        <a href="/pair.html" data-nav="/pair">Pair</a>
+        <a href="/login.html" data-nav="/login">Sign in</a>
+        <a href="/dashboard.html" data-nav="/dashboard" class="auth-only-link" hidden>Dashboard</a>
+        <a href="/settings.html" data-nav="/settings" class="auth-only-link" hidden>Settings</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="toast" class="promo-toast" role="status" aria-live="polite" hidden>
+    <span id="toast-message"></span>
+    <button type="button" id="toast-dismiss" class="btn-secondary btn-sm">
+      Dismiss
+    </button>
+  </div>
+
+  <script src="/qr.js"></script>
+  <script src="/app.js"></script>
+</body>
+
+</html>

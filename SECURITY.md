@@ -1,17 +1,13 @@
-# Security policy
+# Security Policy
 
-Use the latest release when possible. Wagopher is an unofficial WhatsApp
-personal-account client; do not expose its dashboard to an untrusted network.
-The default bind address is loopback. A reverse proxy or private tunnel should
-provide HTTPS when remote access is needed. Panel deployments may use plain
-HTTP unless the panel operator configures TLS.
+`wagopher` connects to an unofficial WhatsApp client and stores session state, settings, and optional cached messages/media locally.
 
-Report suspected vulnerabilities through GitHub's private vulnerability
-reporting for this repository. Include the affected version, impact, and
-reproduction details, but exclude real phone numbers, message bodies, session
-data, and authentication tokens. Do not open a public issue for an unpatched
-security vulnerability.
+## Keeping Your Setup Safe
 
-Wagopher stores WhatsApp session data, settings, and (when enabled) bounded
-message/media cache data in its data directory. Treat backups and diagnostic
-bundles as sensitive, even though bundles omit credentials and message bodies.
+- **Don't expose `:8080` raw to the public internet:** Keep it local, behind Tailscale or a private network, or fronted by HTTPS.
+- **Protect your data directory:** Your SQLite database, session files, and media cache are sensitive—keep backups private and avoid running `passwd` in group chats.
+- **Keep `wagopher` updated:** Run recent builds and pull security fixes when they land.
+
+## Reporting Issues
+
+Please report security issues privately through GitHub's security advisory / private vulnerability reporting rather than opening a public issue with exploit details. When reporting, leave out real phone numbers, message text, session files, and tokens.

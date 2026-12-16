@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Settings &amp; Plugins — Wagopher</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+
+<body>
+  <div id="top-loader" class="top-loader" aria-hidden="true"></div>
+
+  <div id="top-ribbon" class="announcement-ribbon">
+    <div class="container ribbon-inner">
+      <p>
+        <strong>Wagopher</strong>
+        <span id="ribbon-summary">Per-account &amp; plugin configuration.</span>
+        <a href="/dashboard.html" data-nav="/dashboard" class="text-link">Dashboard</a>
+      </p>
+    </div>
+  </div>
+
+  <header id="main-header" class="nav-bar">
+    <div class="container nav-inner">
+      <a href="/index.html" data-nav="/" class="brand-mark" aria-label="Wagopher Home">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 2.5L21 9.2L12 21.5L3 9.2L12 2.5Z" stroke="currentColor" stroke-width="1.8"
+            stroke-linejoin="round" />
+          <path d="M3 9.2H21M12 2.5L7.5 9.2L12 21.5L16.5 9.2L12 2.5Z" stroke="currentColor" stroke-width="1.3"
+            stroke-linejoin="round" />
+        </svg>
+        <span>Wagopher</span>
+      </a>
+
+      <nav class="desktop-menu" aria-label="Primary">
+        <a href="/index.html" data-nav="/" class="menu-link">Overview</a>
+        <a href="/pair.html" data-nav="/pair" class="menu-link">Pair</a>
+        <a href="/dashboard.html" data-nav="/dashboard" class="menu-link auth-only-link" hidden>Dashboard</a>
+        <a href="/settings.html" data-nav="/settings" class="menu-link auth-only-link active" hidden>Settings &amp;
+          Plugins</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" id="nav-logout-btn" class="btn-secondary btn-sm auth-only-link" hidden>
+          Logout
+        </button>
+        <a href="/login.html" data-nav="/login" id="nav-primary-cta" class="btn-primary btn-sm">
+          <span>Sign in</span>
+        </a>
+        <button id="mobile-menu-btn" class="btn-icon-circle mobile-only" aria-label="Open menu">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+            <path d="M3 6H17M3 10H17M3 14H17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div id="mobile-drawer" class="mobile-drawer" hidden>
+    <div class="drawer-head">
+      <span class="brand-mark">Wagopher</span>
+      <button id="mobile-close-btn" class="btn-icon-circle" aria-label="Close menu">
+        ✕
+      </button>
+    </div>
+    <div class="drawer-links">
+      <a href="/index.html" data-nav="/" class="drawer-link">Overview</a>
+      <a href="/pair.html" data-nav="/pair" class="drawer-link">Pair</a>
+      <a href="/login.html" data-nav="/login" id="drawer-login-link" class="drawer-link">Sign in</a>
+      <a href="/dashboard.html" data-nav="/dashboard" class="drawer-link auth-only-link" hidden>Dashboard</a>
+      <a href="/settings.html" data-nav="/settings" class="drawer-link auth-only-link" hidden>Settings &amp; Plugins</a>
+    </div>
+  </div>
+
+  <main id="page-root" class="page-enter">
+    <section id="view-settings" class="view active">
+      <div class="container">
+        <div class="chapter-head">
+          <div>
+            <span class="eyebrow-pill">Configuration</span>
+            <h1 class="display-lg" style="margin-top: 12px">
+              Account &amp; Plugins
+            </h1>
+            <p class="body-lg">
+              Manage per-account runtime flags, plugin toggles, chat scopes,
+              and schema fields.
+            </p>
+          </div>
+          <div class="account-switcher">
+            <label for="settings-account-select" class="field-label compact">
+              <span>Active Account</span>
+              <select id="settings-account-select" class="select-input"></select>
+            </label>
+          </div>
+        </div>
+
+        <div class="plan-panel">
+          <div class="panel-section">
+            <div class="panel-section-head">
+              <h2 class="display-md">Account Settings</h2>
+              <button type="button" id="save-account-btn" class="btn-primary btn-sm">
+                <span class="btn-label">Save settings</span>
+                <span class="spinner" hidden aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="form-grid-4">
+              <label class="field-label">
+                <span>Bot Name</span>
+                <input id="set-bot-name" class="text-input" type="text" placeholder="Wagopher" />
+              </label>
+              <label class="field-label">
+                <span>Prefix</span>
+                <input id="set-prefix" class="text-input" type="text" placeholder="!" />
+              </label>
+              <label class="field-label">
+                <span>Cache TTL (Hours)</span>
+                <input id="set-ttl" class="text-input" type="number" min="1" value="24" />
+              </label>
+              <label class="field-label">
+                <span>Sudo JIDs</span>
+                <input id="set-sudo" class="text-input" type="text" placeholder="2347045889973@s.whatsapp.net" />
+              </label>
+            </div>
+
+            <div class="toggle-strip">
+              <label class="check-pill"><input id="set-owner-only" type="checkbox" />
+                <span>Owner only</span></label>
+              <label class="check-pill"><input id="set-auto-read" type="checkbox" />
+                <span>Auto read</span></label>
+              <label class="check-pill"><input id="set-react-cmd" type="checkbox" />
+                <span>React on cmd</span></label>
+              <label class="check-pill"><input id="set-send-self" type="checkbox" />
+                <span>Send to self</span></label>
+              <label class="check-pill"><input id="set-cache-media" type="checkbox" />
+                <span>Cache media</span></label>
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="panel-section-head">
+              <div>
+                <h2 class="display-md">Plugins &amp; Scopes</h2>
+                <p class="caption-muted" style="margin-top: 4px">
+                  Click <strong>i</strong> on any plugin to inspect its
+                  description and command usage.
+                </p>
+              </div>
+              <span id="plugin-count-chip" class="utility-chip">0 plugins</span>
+            </div>
+
+            <div id="plugins-matrix" class="plugins-grid">
+              <div class="plugin-card skeleton-card">
+                <div class="skeleton-line" style="width: 50%; height: 20px"></div>
+                <div class="skeleton-line" style="width: 90%; height: 38px"></div>
+                <div class="skeleton-line" style="width: 65%; height: 38px"></div>
+              </div>
+              <div class="plugin-card skeleton-card">
+                <div class="skeleton-line" style="width: 50%; height: 20px"></div>
+                <div class="skeleton-line" style="width: 90%; height: 38px"></div>
+                <div class="skeleton-line" style="width: 65%; height: 38px"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>Wagopher</strong>
+        <span>Go · whatsmeow · SQLite</span>
+      </div>
+      <div class="footer-links">
+        <a href="/index.html" data-nav="/">Overview</a>
+        <a href="/pair.html" data-nav="/pair">Pair</a>
+        <a href="/login.html" data-nav="/login">Sign in</a>
+        <a href="/dashboard.html" data-nav="/dashboard" class="auth-only-link" hidden>Dashboard</a>
+        <a href="/settings.html" data-nav="/settings" class="auth-only-link" hidden>Settings</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="toast" class="promo-toast" role="status" aria-live="polite" hidden>
+    <span id="toast-message"></span>
+    <button type="button" id="toast-dismiss" class="btn-secondary btn-sm">
+      Dismiss
+    </button>
+  </div>
+
+  <script src="/qr.js"></script>
+  <script src="/app.js"></script>
+</body>
+
+</html>
